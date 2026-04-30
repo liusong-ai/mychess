@@ -59,6 +59,7 @@ const DEFAULT_CONFIG: AiConfig = {
 };
 
 const CLOCK_INIT = 10 * 60;
+const ONLINE_SERVER_UNAVAILABLE = '无法连接线上对战服务。开发模式请运行 npm run dev，或另开终端运行 npm run dev:server。';
 
 // ─── App ─────────────────────────────────────────────────────────────────────
 export default function App() {
@@ -128,6 +129,21 @@ export default function App() {
 
   // ── Socket event handlers ───────────────────────────────────────────────────
   useEffect(() => {
+    socket.on('connect', () => {
+      setOnlineError('');
+      socket.emit('get_rooms');
+    });
+
+    socket.on('connect_error', () => {
+      setOnlineError(ONLINE_SERVER_UNAVAILABLE);
+    });
+
+    socket.on('disconnect', (reason) => {
+      if (reason !== 'io client disconnect') {
+        setOnlineError('线上对战服务连接已断开');
+      }
+    });
+
     socket.on('room_joined', ({ room, color, token }: { room: OnlineRoom; color: 'w' | 'b'; token: string }) => {
       setOnlineRoom(room);
       setMyColor(color);
@@ -200,6 +216,9 @@ export default function App() {
     });
 
     return () => {
+      socket.off('connect');
+      socket.off('connect_error');
+      socket.off('disconnect');
       socket.off('room_joined');
       socket.off('room_rejoined');
       socket.off('game_started');
@@ -466,13 +485,21 @@ export default function App() {
   };
 
   // ── Online actions ──────────────────────────────────────────────────────────
-  const goOnlineLobby = () => {
+  const requestPublicRooms = () => {
+    setOnlineError('');
+    if (socket.connected) {
+      socket.emit('get_rooms');
+      return;
+    }
     socket.connect();
-    socket.emit('get_rooms');
+  };
+
+  const goOnlineLobby = () => {
     setPublicRooms([]);
     setOnlineError('');
     setLobbyTab('list');
     setView('online_lobby');
+    requestPublicRooms();
   };
 
   const saveNickname = (n: string) => {
@@ -482,6 +509,11 @@ export default function App() {
 
   const handleCreateRoom = () => {
     if (!nickname.trim()) return setOnlineError('请先输入昵称');
+    if (!socket.connected) {
+      setOnlineError('正在连接线上对战服务，请稍后再试');
+      socket.connect();
+      return;
+    }
     setOnlineError('');
     socket.emit('create_room', {
       name: createForm.name,
@@ -493,6 +525,11 @@ export default function App() {
 
   const handleJoinRoom = (roomId: string, password = '') => {
     if (!nickname.trim()) return setOnlineError('请先输入昵称');
+    if (!socket.connected) {
+      setOnlineError('正在连接线上对战服务，请稍后再试');
+      socket.connect();
+      return;
+    }
     setOnlineError('');
     socket.emit('join_room', { roomId, password, nickname: nickname.trim() });
   };
@@ -785,7 +822,7 @@ export default function App() {
             {(['list', 'create', 'join'] as LobbyTab[]).map(t => {
               const labels = { list: '公开房间', create: '创建房间', join: '加入房间' };
               return (
-                <button key={t} onClick={() => { setLobbyTab(t); if (t === 'list') socket.emit('get_rooms'); }}
+                <button key={t} onClick={() => { setLobbyTab(t); if (t === 'list') requestPublicRooms(); }}
                   className={`flex-1 py-3 rounded-xl font-black text-sm uppercase tracking-wide transition-all ${
                     lobbyTab === t ? 'bg-indigo-600 text-white' : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
                   }`}>{labels[t]}</button>
@@ -798,7 +835,7 @@ export default function App() {
             <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-800 flex justify-between items-center">
                 <span className="font-black text-slate-300">等待中的房间</span>
-                <button onClick={() => socket.emit('get_rooms')} className="text-xs text-indigo-400 font-bold hover:text-indigo-300">↺ 刷新</button>
+                <button onClick={requestPublicRooms} className="text-xs text-indigo-400 font-bold hover:text-indigo-300">↺ 刷新</button>
               </div>
               <div className="divide-y divide-slate-800/60">
                 {publicRooms.length === 0 ? (

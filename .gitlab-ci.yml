@@ -30,6 +30,8 @@ verify:
     - npm ci
   script:
     - npx tsc --noEmit
+    - npm run build:server
+    - npm run build
 
 # ── Stage: build ──────────────────────────────────────────────────────────────
 build:

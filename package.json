@@ -3,8 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
+    "dev:client": "vite",
     "dev:server": "tsx watch server/index.ts",
+    "dev:all": "node scripts/dev.mjs",
     "build": "vite build",
     "build:server": "tsc -p server/tsconfig.json",
     "start": "node server/dist/index.js",

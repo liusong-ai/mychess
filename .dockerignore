@@ -1,0 +1,9 @@
+node_modules
+dist
+server/dist
+.git
+.gitlab-ci.yml
+.DS_Store
+.env
+.env.*
+*.local

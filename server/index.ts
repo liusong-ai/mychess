@@ -12,10 +12,10 @@ const io = new Server(httpServer, { cors: { origin: '*' } });
 const manager = new RoomManager();
 
 const PORT = process.env.PORT || 3001;
-const distPath = path.join(__dirname, '../dist');
+const distPath = path.join(process.cwd(), 'dist');
 
 app.use(express.static(distPath));
-app.get('*', (_req, res) => {
+app.get(/.*/, (_req, res) => {
   res.sendFile(path.join(distPath, 'index.html'));
 });
 
