@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useRef, type DragEvent } from 'react';
+import { version as APP_VERSION } from '../package.json';
 import { Chess } from 'chess.js';
 import type { ModelInfo } from './api/lsStudio';
 import {
   RotateCcw, Settings, Trophy, Cpu, History, BrainCircuit,
-  Globe, Lock, Server, Save, ArrowLeft, Terminal, ChevronLeft,
+  Globe, Lock, Server, Save, ArrowLeft, Terminal, ChevronLeft, ChevronDown,
   Gauge, Clock, Users, Zap, Bot, Wifi, Copy, Check, LogOut,
 } from 'lucide-react';
 import { socket } from './socket';
@@ -107,6 +108,76 @@ const BOARD_THEMES = [
     option: 'rgba(16, 185, 129, 0.65)',
     capture: 'rgba(16, 185, 129, 0.85)',
   },
+  {
+    id: 'midnight',
+    name: '午夜黑',
+    light: '#4a4a5a',
+    dark: '#1e1e2e',
+    coordinateLight: '#6b6b80',
+    coordinateDark: '#3a3a4a',
+    selected: 'rgba(139, 92, 246, 0.55)',
+    lastMove: 'rgba(99, 102, 241, 0.38)',
+    opponentLastMove: 'rgba(245, 158, 11, 0.55)',
+    opponentRing: 'rgba(251, 191, 36, 0.9)',
+    option: 'rgba(52, 211, 153, 0.65)',
+    capture: 'rgba(52, 211, 153, 0.85)',
+  },
+  {
+    id: 'purple',
+    name: '皇家紫',
+    light: '#e8d5f5',
+    dark: '#7c3aed',
+    coordinateLight: '#5b21b6',
+    coordinateDark: '#f3e8ff',
+    selected: 'rgba(16, 185, 129, 0.48)',
+    lastMove: 'rgba(37, 99, 235, 0.3)',
+    opponentLastMove: 'rgba(234, 88, 12, 0.5)',
+    opponentRing: 'rgba(251, 146, 60, 0.9)',
+    option: 'rgba(16, 185, 129, 0.65)',
+    capture: 'rgba(16, 185, 129, 0.85)',
+  },
+  {
+    id: 'forest',
+    name: '松林绿',
+    light: '#d4e8c2',
+    dark: '#4a7a3a',
+    coordinateLight: '#3a5e2c',
+    coordinateDark: '#eaf5e0',
+    selected: 'rgba(124, 58, 237, 0.42)',
+    lastMove: 'rgba(37, 99, 235, 0.28)',
+    opponentLastMove: 'rgba(220, 38, 38, 0.5)',
+    opponentRing: 'rgba(248, 113, 113, 0.9)',
+    option: 'rgba(234, 179, 8, 0.65)',
+    capture: 'rgba(234, 179, 8, 0.85)',
+  },
+  {
+    id: 'coral',
+    name: '珊瑚红',
+    light: '#fde8e0',
+    dark: '#c0614a',
+    coordinateLight: '#943d2c',
+    coordinateDark: '#fff0eb',
+    selected: 'rgba(124, 58, 237, 0.42)',
+    lastMove: 'rgba(37, 99, 235, 0.28)',
+    opponentLastMove: 'rgba(5, 150, 105, 0.5)',
+    opponentRing: 'rgba(52, 211, 153, 0.9)',
+    option: 'rgba(16, 185, 129, 0.65)',
+    capture: 'rgba(16, 185, 129, 0.85)',
+  },
+  {
+    id: 'marble',
+    name: '大理石',
+    light: '#f2ede8',
+    dark: '#8c7b6e',
+    coordinateLight: '#6b5c52',
+    coordinateDark: '#faf8f5',
+    selected: 'rgba(124, 58, 237, 0.42)',
+    lastMove: 'rgba(37, 99, 235, 0.28)',
+    opponentLastMove: 'rgba(217, 119, 6, 0.46)',
+    opponentRing: 'rgba(245, 158, 11, 0.95)',
+    option: 'rgba(5, 150, 105, 0.62)',
+    capture: 'rgba(5, 150, 105, 0.82)',
+  },
 ] as const;
 
 type BoardThemeId = typeof BOARD_THEMES[number]['id'];
@@ -135,7 +206,6 @@ const PIECE_THEMES = [
   { id: 'spatial',     name: 'Spatial' },
   { id: 'reillycraig', name: 'Reilly Craig' },
   { id: 'riohacha',    name: 'Riohacha' },
-  { id: 'libra',       name: 'Libra' },
 ] as const;
 
 type PieceThemeId = typeof PIECE_THEMES[number]['id'];
@@ -197,10 +267,14 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   const [opponentDisconnected, setOpponentDisconnected] = useState(false);
 
+  // UI state
+  const [pieceDropdownOpen, setPieceDropdownOpen] = useState(false);
+
   // Refs
   const scrollRef = useRef<HTMLDivElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef(game);
+  const pieceDropdownRef = useRef<HTMLDivElement>(null);
   useEffect(() => { gameRef.current = game; }, [game]);
 
   // ── Scroll effects ──────────────────────────────────────────────────────────
@@ -211,6 +285,18 @@ export default function App() {
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [aiLogs]);
+
+  // ── Close piece dropdown on outside click ──────────────────────────────────
+  useEffect(() => {
+    if (!pieceDropdownOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (pieceDropdownRef.current && !pieceDropdownRef.current.contains(e.target as Node)) {
+        setPieceDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [pieceDropdownOpen]);
 
   // ── Clock — only ticks for local modes ─────────────────────────────────────
   useEffect(() => {
@@ -1392,31 +1478,53 @@ export default function App() {
               <div className="flex items-center gap-3 font-black text-slate-200 tracking-tight mb-3">
                 <Trophy size={16} className="text-amber-400" /> 棋子样式
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                {PIECE_THEMES.map(theme => {
-                  const active = pieceThemeId === theme.id;
-                  return (
-                    <button
-                      key={theme.id}
-                      onClick={() => changePieceTheme(theme.id)}
-                      className={`flex items-center gap-3 px-3 py-2 rounded-xl border transition-all text-left ${
-                        active
-                          ? 'border-amber-400 bg-amber-400/10 text-white'
-                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700 hover:text-white'
-                      }`}
-                    >
-                      <span className="relative grid h-10 w-12 shrink-0 grid-cols-2 overflow-hidden rounded-md border border-black/20 bg-slate-800">
-                        <span className="flex items-center justify-center bg-slate-200">
-                          <img src={getPieceAsset(theme.id, 'w', 'k')} alt="" className="h-9 w-9 object-contain" />
-                        </span>
-                        <span className="flex items-center justify-center bg-slate-500">
-                          <img src={getPieceAsset(theme.id, 'b', 'q')} alt="" className="h-9 w-9 object-contain" />
-                        </span>
-                      </span>
-                      <span className="text-xs font-black">{theme.name}</span>
-                    </button>
-                  );
-                })}
+              <div className="relative" ref={pieceDropdownRef}>
+                <button
+                  onClick={() => setPieceDropdownOpen(v => !v)}
+                  className="w-full flex items-center gap-3 px-3 py-2 rounded-xl border border-amber-400 bg-amber-400/10 text-white transition-all hover:bg-amber-400/15"
+                >
+                  <span className="grid h-9 w-11 shrink-0 grid-cols-2 overflow-hidden rounded-md border border-black/20">
+                    <span className="flex items-center justify-center bg-slate-200">
+                      <img src={getPieceAsset(pieceThemeId, 'w', 'k')} alt="" className="h-8 w-8 object-contain" />
+                    </span>
+                    <span className="flex items-center justify-center bg-slate-500">
+                      <img src={getPieceAsset(pieceThemeId, 'b', 'q')} alt="" className="h-8 w-8 object-contain" />
+                    </span>
+                  </span>
+                  <span className="text-xs font-black flex-1 text-left">
+                    {PIECE_THEMES.find(t => t.id === pieceThemeId)?.name}
+                  </span>
+                  <ChevronDown size={15} className={`text-amber-400 transition-transform duration-200 ${pieceDropdownOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {pieceDropdownOpen && (
+                  <div className="absolute z-50 mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl shadow-2xl overflow-hidden">
+                    <div className="max-h-64 overflow-y-auto custom-scrollbar">
+                      {PIECE_THEMES.map(theme => {
+                        const active = pieceThemeId === theme.id;
+                        return (
+                          <button
+                            key={theme.id}
+                            onClick={() => { changePieceTheme(theme.id); setPieceDropdownOpen(false); }}
+                            className={`w-full flex items-center gap-3 px-3 py-2 transition-all text-left ${
+                              active ? 'bg-amber-400/10 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                            }`}
+                          >
+                            <span className="grid h-8 w-10 shrink-0 grid-cols-2 overflow-hidden rounded-md border border-black/20">
+                              <span className="flex items-center justify-center bg-slate-200">
+                                <img src={getPieceAsset(theme.id, 'w', 'k')} alt="" className="h-7 w-7 object-contain" />
+                              </span>
+                              <span className="flex items-center justify-center bg-slate-500">
+                                <img src={getPieceAsset(theme.id, 'b', 'q')} alt="" className="h-7 w-7 object-contain" />
+                              </span>
+                            </span>
+                            <span className="text-xs font-black flex-1">{theme.name}</span>
+                            {active && <Check size={13} className="text-amber-400 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1552,6 +1660,10 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <footer className="text-center text-[10px] text-slate-700 py-3 select-none shrink-0">
+        Grandmaster Chess &nbsp;v{APP_VERSION}
+      </footer>
 
       <style dangerouslySetInnerHTML={{ __html: `
         @keyframes progress-indefinite {
