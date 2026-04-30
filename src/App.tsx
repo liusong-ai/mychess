@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, type CSSProperties, type DragEvent } from 'react';
 import { Chess } from 'chess.js';
 import type { ModelInfo } from './api/lsStudio';
 import {
@@ -60,6 +60,152 @@ const DEFAULT_CONFIG: AiConfig = {
 
 const CLOCK_INIT = 10 * 60;
 const ONLINE_SERVER_UNAVAILABLE = '无法连接线上对战服务。开发模式请运行 npm run dev，或另开终端运行 npm run dev:server。';
+const BOARD_THEMES = [
+  {
+    id: 'classic',
+    name: '经典绿',
+    light: '#eeeed2',
+    dark: '#769656',
+    coordinateLight: '#5f7f45',
+    coordinateDark: '#f3f4d8',
+    selected: 'rgba(124, 58, 237, 0.42)',
+    lastMove: 'rgba(59, 130, 246, 0.28)',
+    opponentLastMove: 'rgba(245, 158, 11, 0.55)',
+    opponentRing: 'rgba(251, 191, 36, 0.9)',
+    option: 'rgba(16, 185, 129, 0.62)',
+    capture: 'rgba(16, 185, 129, 0.82)',
+  },
+  {
+    id: 'walnut',
+    name: '胡桃木',
+    light: '#f0d9b5',
+    dark: '#b58863',
+    coordinateLight: '#8a5d3a',
+    coordinateDark: '#f8ead8',
+    selected: 'rgba(124, 58, 237, 0.42)',
+    lastMove: 'rgba(37, 99, 235, 0.28)',
+    opponentLastMove: 'rgba(234, 88, 12, 0.5)',
+    opponentRing: 'rgba(251, 146, 60, 0.9)',
+    option: 'rgba(5, 150, 105, 0.62)',
+    capture: 'rgba(5, 150, 105, 0.82)',
+  },
+  {
+    id: 'paper',
+    name: '纸墨灰',
+    light: '#f8fafc',
+    dark: '#94a3b8',
+    coordinateLight: '#64748b',
+    coordinateDark: '#f8fafc',
+    selected: 'rgba(124, 58, 237, 0.38)',
+    lastMove: 'rgba(37, 99, 235, 0.24)',
+    opponentLastMove: 'rgba(217, 119, 6, 0.46)',
+    opponentRing: 'rgba(245, 158, 11, 0.95)',
+    option: 'rgba(5, 150, 105, 0.62)',
+    capture: 'rgba(5, 150, 105, 0.82)',
+  },
+  {
+    id: 'blue',
+    name: '海雾蓝',
+    light: '#dbeafe',
+    dark: '#3b82f6',
+    coordinateLight: '#2563eb',
+    coordinateDark: '#eff6ff',
+    selected: 'rgba(124, 58, 237, 0.42)',
+    lastMove: 'rgba(15, 23, 42, 0.22)',
+    opponentLastMove: 'rgba(250, 204, 21, 0.5)',
+    opponentRing: 'rgba(254, 240, 138, 0.95)',
+    option: 'rgba(16, 185, 129, 0.65)',
+    capture: 'rgba(16, 185, 129, 0.85)',
+  },
+] as const;
+
+type BoardThemeId = typeof BOARD_THEMES[number]['id'];
+
+const PIECE_THEMES = [
+  {
+    id: 'classic',
+    name: '经典描边',
+    white: {
+      fill: '#f8fafc',
+      stroke: '#0f172a',
+      shadow: '0 1px 0 rgba(255,255,255,0.8), 0 2px 4px rgba(15,23,42,0.75)',
+      filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.85))',
+    },
+    black: {
+      fill: '#111827',
+      stroke: '#f8fafc',
+      shadow: '0 1px 0 rgba(255,255,255,0.38), 0 2px 3px rgba(0,0,0,0.45)',
+      filter: 'drop-shadow(0 1px 2px rgba(255,255,255,0.38))',
+    },
+  },
+  {
+    id: 'metal',
+    name: '金属立体',
+    white: {
+      fill: '#e5e7eb',
+      stroke: '#475569',
+      gradient: 'linear-gradient(135deg, #ffffff 0%, #94a3b8 38%, #f8fafc 62%, #64748b 100%)',
+      shadow: '0 1px 0 #ffffff, 0 3px 0 #64748b, 0 6px 9px rgba(15,23,42,0.72)',
+      filter: 'drop-shadow(0 5px 6px rgba(15,23,42,0.65))',
+    },
+    black: {
+      fill: '#b45309',
+      stroke: '#1f1304',
+      gradient: 'linear-gradient(135deg, #fde68a 0%, #b45309 42%, #451a03 100%)',
+      shadow: '0 1px 0 #fde68a, 0 3px 0 #78350f, 0 6px 9px rgba(0,0,0,0.78)',
+      filter: 'drop-shadow(0 5px 6px rgba(0,0,0,0.72))',
+    },
+  },
+  {
+    id: 'gem',
+    name: '宝石釉彩',
+    white: {
+      fill: '#a7f3d0',
+      stroke: '#064e3b',
+      gradient: 'linear-gradient(145deg, #ecfeff 0%, #34d399 44%, #0f766e 100%)',
+      shadow: '0 1px 0 rgba(236,254,255,0.95), 0 0 10px rgba(45,212,191,0.42), 0 4px 8px rgba(6,78,59,0.58)',
+      filter: 'drop-shadow(0 4px 5px rgba(20,184,166,0.36))',
+    },
+    black: {
+      fill: '#c084fc',
+      stroke: '#2e1065',
+      gradient: 'linear-gradient(145deg, #f5d0fe 0%, #a855f7 42%, #3b0764 100%)',
+      shadow: '0 1px 0 rgba(250,232,255,0.85), 0 0 10px rgba(168,85,247,0.48), 0 4px 8px rgba(46,16,101,0.65)',
+      filter: 'drop-shadow(0 4px 5px rgba(168,85,247,0.38))',
+    },
+  },
+  {
+    id: 'relief',
+    name: '厚重浮雕',
+    white: {
+      fill: '#fef3c7',
+      stroke: '#3f2a12',
+      gradient: 'linear-gradient(150deg, #fffbeb 0%, #f59e0b 55%, #78350f 100%)',
+      shadow: '0 1px 0 #fff7ed, 0 2px 0 #b45309, 0 4px 0 #78350f, 0 8px 12px rgba(0,0,0,0.72)',
+      filter: 'drop-shadow(0 7px 7px rgba(0,0,0,0.62))',
+    },
+    black: {
+      fill: '#0f172a',
+      stroke: '#cbd5e1',
+      gradient: 'linear-gradient(150deg, #475569 0%, #0f172a 50%, #020617 100%)',
+      shadow: '0 1px 0 rgba(255,255,255,0.42), 0 2px 0 #334155, 0 4px 0 #020617, 0 8px 12px rgba(0,0,0,0.78)',
+      filter: 'drop-shadow(0 7px 7px rgba(0,0,0,0.7))',
+    },
+  },
+  
+] as const;
+
+type PieceThemeId = typeof PIECE_THEMES[number]['id'];
+
+function getStoredBoardTheme(): BoardThemeId {
+  const stored = localStorage.getItem('chess_board_theme');
+  return BOARD_THEMES.some(theme => theme.id === stored) ? stored as BoardThemeId : 'classic';
+}
+
+function getStoredPieceTheme(): PieceThemeId {
+  const stored = localStorage.getItem('chess_piece_theme');
+  return PIECE_THEMES.some(theme => theme.id === stored) ? stored as PieceThemeId : 'classic';
+}
 
 // ─── App ─────────────────────────────────────────────────────────────────────
 export default function App() {
@@ -75,6 +221,9 @@ export default function App() {
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
   const [fenHistory, setFenHistory] = useState<string[]>([]);
   const [clocks, setClocks] = useState({ w: CLOCK_INIT, b: CLOCK_INIT });
+  const [boardThemeId, setBoardThemeId] = useState<BoardThemeId>(getStoredBoardTheme);
+  const [pieceThemeId, setPieceThemeId] = useState<PieceThemeId>(getStoredPieceTheme);
+  const [draggedSquare, setDraggedSquare] = useState<string | null>(null);
 
   // AI state
   const [isAiThinking, setIsAiThinking] = useState<{ w: boolean; b: boolean }>({ w: false, b: false });
@@ -285,62 +434,87 @@ export default function App() {
     return moves.length > 0;
   };
 
-  const onSquareClick = (square: string) => {
+  const canMovePieceFrom = (square: string) => {
+    const piece = game.get(square as any);
+    if (!piece) return false;
+
     const turn = game.turn() as 'w' | 'b';
-
-    // ── Online mode ──────────────────────────────────────────────────────────
     if (gameMode === 'online') {
-      if (!myColor || turn !== myColor) return;
-      if (onlineRoom?.status !== 'playing') return;
-
-      if (selectedSquare === square) {
-        setSelectedSquare(null);
-        setOptionSquares([]);
-        return;
-      }
-      if (selectedSquare) {
-        const legal = game.moves({ square: selectedSquare as any, verbose: true }) as any[];
-        const mv = legal.find(m => m.to === square);
-        if (mv) {
-          socket.emit('make_move', { from: selectedSquare, to: square, promotion: 'q' });
-          setSelectedSquare(null);
-          setOptionSquares([]);
-          return;
-        }
-      }
-      const piece = game.get(square as any);
-      if (piece && piece.color === myColor) {
-        setSelectedSquare(square);
-        getMoveOptions(square);
-      } else {
-        setSelectedSquare(null);
-        setOptionSquares([]);
-      }
-      return;
+      return !!myColor && turn === myColor && piece.color === myColor && onlineRoom?.status === 'playing';
     }
 
-    // ── Local modes ──────────────────────────────────────────────────────────
-    if (isAiThinking[turn]) return;
-    if (gameMode === 'pve' && turn === 'b') return;
-    if (gameMode === 'eve') return;
+    if (isAiThinking[turn]) return false;
+    if (gameMode === 'pve' && turn === 'b') return false;
+    if (gameMode === 'eve') return false;
+    return piece.color === turn;
+  };
 
+  const tryMove = (from: string, to: string) => {
+    if (from === to) return false;
+
+    if (gameMode === 'online') {
+      if (!myColor || game.turn() !== myColor || onlineRoom?.status !== 'playing') return false;
+      const legal = game.moves({ square: from as any, verbose: true }) as any[];
+      const mv = legal.find(m => m.to === to);
+      if (!mv) return false;
+      socket.emit('make_move', { from, to, promotion: 'q' });
+      setSelectedSquare(null);
+      setOptionSquares([]);
+      return true;
+    }
+
+    return applyMove({ from, to, promotion: 'q' });
+  };
+
+  const onSquareClick = (square: string) => {
     if (selectedSquare === square) {
       setSelectedSquare(null);
       setOptionSquares([]);
       return;
     }
     if (selectedSquare) {
-      const ok = applyMove({ from: selectedSquare, to: square, promotion: 'q' });
-      if (ok) return;
+      if (tryMove(selectedSquare, square)) return;
     }
-    const piece = game.get(square as any);
-    if (piece && piece.color === turn) {
+    if (canMovePieceFrom(square)) {
       setSelectedSquare(square);
       getMoveOptions(square);
     } else {
       setSelectedSquare(null);
       setOptionSquares([]);
     }
+  };
+
+  const handlePieceDragStart = (event: DragEvent<HTMLSpanElement>, square: string) => {
+    if (!canMovePieceFrom(square)) {
+      event.preventDefault();
+      return;
+    }
+    setDraggedSquare(square);
+    setSelectedSquare(square);
+    getMoveOptions(square);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', square);
+  };
+
+  const handleSquareDragOver = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  };
+
+  const handleSquareDrop = (event: DragEvent<HTMLDivElement>, square: string) => {
+    event.preventDefault();
+    const from = draggedSquare || event.dataTransfer.getData('text/plain');
+    if (!from || !tryMove(from, square)) {
+      setSelectedSquare(null);
+      setOptionSquares([]);
+    }
+    setDraggedSquare(null);
+  };
+
+  const handlePieceDragEnd = () => {
+    setDraggedSquare(null);
+    setSelectedSquare(null);
+    setOptionSquares([]);
   };
 
   // ── AI turn logic ───────────────────────────────────────────────────────────
@@ -559,6 +733,40 @@ export default function App() {
   const boardFlipped = gameMode === 'online' && myColor === 'b';
   const ROWS = boardFlipped ? ['1', '2', '3', '4', '5', '6', '7', '8'] : ['8', '7', '6', '5', '4', '3', '2', '1'];
   const COLS = boardFlipped ? ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'] : ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  const boardTheme = BOARD_THEMES.find(theme => theme.id === boardThemeId) ?? BOARD_THEMES[0];
+  const pieceTheme = PIECE_THEMES.find(theme => theme.id === pieceThemeId) ?? PIECE_THEMES[0];
+  const lastMoveOwner = moveHistory.length === 0 ? null : (moveHistory.length % 2 === 1 ? 'w' : 'b');
+  const isOpponentLastMove = gameMode === 'online'
+    ? !!myColor && !!lastMoveOwner && lastMoveOwner !== myColor
+    : gameMode === 'pve'
+    ? lastMoveOwner === 'b'
+    : !!lastMoveOwner;
+
+  const changeBoardTheme = (themeId: BoardThemeId) => {
+    setBoardThemeId(themeId);
+    localStorage.setItem('chess_board_theme', themeId);
+  };
+
+  const changePieceTheme = (themeId: PieceThemeId) => {
+    setPieceThemeId(themeId);
+    localStorage.setItem('chess_piece_theme', themeId);
+  };
+
+  const getPieceStyle = (color: 'w' | 'b'): CSSProperties => {
+    const tone = color === 'w' ? pieceTheme.white : pieceTheme.black;
+    const gradient = 'gradient' in tone ? tone.gradient : undefined;
+    return {
+      fontSize: 'clamp(1.55rem, 4.8vw, 2.45rem)',
+      color: gradient ? 'transparent' : tone.fill,
+      backgroundImage: gradient,
+      backgroundClip: gradient ? 'text' : undefined,
+      WebkitBackgroundClip: gradient ? 'text' : undefined,
+      WebkitTextFillColor: gradient ? 'transparent' : tone.fill,
+      WebkitTextStroke: `0.8px ${tone.stroke}`,
+      textShadow: tone.shadow,
+      filter: tone.filter,
+    };
+  };
 
   const fmt = (s: number) =>
     `${Math.floor(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;
@@ -1034,35 +1242,60 @@ export default function App() {
                   const isSelected = selectedSquare === sq;
                   const isOption = optionSquares.includes(sq);
                   const isLast = lastMove && (lastMove.from === sq || lastMove.to === sq);
-
-                  let bg = isDark ? 'bg-slate-700' : 'bg-slate-300';
-                  if (isSelected) bg = '!bg-purple-500/60';
-                  else if (isLast) bg = isDark ? '!bg-indigo-500/30' : '!bg-indigo-300/40';
+                  const squareColor = isDark ? boardTheme.dark : boardTheme.light;
+                  const coordColor = isDark ? boardTheme.coordinateDark : boardTheme.coordinateLight;
+                  const canDragPiece = !!piece && canMovePieceFrom(sq);
 
                   return (
-                    <div key={sq} onClick={() => onSquareClick(sq)}
-                      className={`relative flex items-center justify-center cursor-pointer transition-colors duration-150 aspect-square ${bg}`}>
+                    <div
+                      key={sq}
+                      onClick={() => onSquareClick(sq)}
+                      onDragOver={handleSquareDragOver}
+                      onDrop={event => handleSquareDrop(event, sq)}
+                      className="relative flex items-center justify-center cursor-pointer transition-colors duration-150 aspect-square"
+                      style={{ backgroundColor: squareColor }}
+                    >
+                      {isLast && (
+                        <div
+                          className="absolute inset-0 z-10 pointer-events-none"
+                          style={{
+                            backgroundColor: isOpponentLastMove ? boardTheme.opponentLastMove : boardTheme.lastMove,
+                            boxShadow: isOpponentLastMove ? `inset 0 0 0 3px ${boardTheme.opponentRing}` : undefined,
+                          }}
+                        />
+                      )}
+                      {isSelected && (
+                        <div
+                          className="absolute inset-0 z-20 pointer-events-none"
+                          style={{
+                            backgroundColor: boardTheme.selected,
+                            boxShadow: 'inset 0 0 0 3px rgba(168, 85, 247, 0.95)',
+                          }}
+                        />
+                      )}
                       {c === 0 && (
-                        <span className={`absolute top-0.5 left-1 text-[9px] font-bold pointer-events-none z-10 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                        <span className="absolute top-0.5 left-1 text-[9px] font-bold pointer-events-none z-30" style={{ color: coordColor }}>
                           {ROWS[r]}
                         </span>
                       )}
                       {r === 7 && (
-                        <span className={`absolute bottom-0.5 right-1 text-[9px] font-bold pointer-events-none z-10 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                        <span className="absolute bottom-0.5 right-1 text-[9px] font-bold pointer-events-none z-30" style={{ color: coordColor }}>
                           {COLS[c]}
                         </span>
                       )}
-                      {isOption && !piece && <div className="absolute z-20 w-[30%] h-[30%] rounded-full bg-emerald-400/50 pointer-events-none" />}
-                      {isOption && piece && <div className="absolute inset-0 z-20 rounded-sm ring-[4px] ring-inset ring-emerald-500/60 pointer-events-none" />}
+                      {isOption && !piece && (
+                        <div className="absolute z-30 w-[30%] h-[30%] rounded-full pointer-events-none" style={{ backgroundColor: boardTheme.option }} />
+                      )}
+                      {isOption && piece && (
+                        <div className="absolute inset-0 z-30 rounded-sm pointer-events-none" style={{ boxShadow: `inset 0 0 0 4px ${boardTheme.capture}` }} />
+                      )}
                       {piece && (
-                        <span className="relative z-30 select-none leading-none transition-transform duration-150 hover:scale-110"
-                          style={{
-                            fontSize: 'clamp(1.4rem, 4.5vw, 2.2rem)',
-                            color: piece.color === 'w' ? '#f8fafc' : '#1e293b',
-                            filter: piece.color === 'w'
-                              ? 'drop-shadow(0 1px 3px rgba(0,0,0,1)) drop-shadow(0 0 3px rgba(0,0,0,0.8))'
-                              : 'drop-shadow(0 1px 2px rgba(255,255,255,0.5)) drop-shadow(0 0 2px rgba(255,255,255,0.3))',
-                          }}
+                        <span
+                          draggable={canDragPiece}
+                          onDragStart={event => handlePieceDragStart(event, sq)}
+                          onDragEnd={handlePieceDragEnd}
+                          className={`relative z-40 select-none leading-none transition-transform duration-150 hover:scale-110 ${canDragPiece ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}
+                          style={getPieceStyle(piece.color as 'w' | 'b')}
                         >{PIECE_SYMBOLS[piece.type][piece.color as 'w' | 'b']}</span>
                       )}
                     </div>
@@ -1176,6 +1409,80 @@ export default function App() {
                 </div>
               </div>
             )}
+
+            {/* Board theme */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+              <div className="flex items-center gap-3 font-black text-slate-200 tracking-tight mb-3">
+                <Settings size={16} className="text-indigo-500" /> 棋盘样式
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {BOARD_THEMES.map(theme => {
+                  const active = boardThemeId === theme.id;
+                  return (
+                    <button
+                      key={theme.id}
+                      onClick={() => changeBoardTheme(theme.id)}
+                      className={`flex items-center gap-3 px-3 py-2 rounded-xl border transition-all text-left ${
+                        active
+                          ? 'border-indigo-500 bg-indigo-500/10 text-white'
+                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700 hover:text-white'
+                      }`}
+                    >
+                      <span className="grid grid-cols-2 w-8 h-8 rounded-md overflow-hidden border border-black/20 shrink-0">
+                        <span style={{ backgroundColor: theme.light }} />
+                        <span style={{ backgroundColor: theme.dark }} />
+                        <span style={{ backgroundColor: theme.dark }} />
+                        <span style={{ backgroundColor: theme.light }} />
+                      </span>
+                      <span className="text-xs font-black">{theme.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Piece theme */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+              <div className="flex items-center gap-3 font-black text-slate-200 tracking-tight mb-3">
+                <Trophy size={16} className="text-amber-400" /> 棋子样式
+              </div>
+              <div className="grid grid-cols-1 gap-2">
+                {PIECE_THEMES.map(theme => {
+                  const active = pieceThemeId === theme.id;
+                  const previewStyle = (color: 'w' | 'b'): CSSProperties => {
+                    const tone = color === 'w' ? theme.white : theme.black;
+                    const gradient = 'gradient' in tone ? tone.gradient : undefined;
+                    return {
+                      color: gradient ? 'transparent' : tone.fill,
+                      backgroundImage: gradient,
+                      backgroundClip: gradient ? 'text' : undefined,
+                      WebkitBackgroundClip: gradient ? 'text' : undefined,
+                      WebkitTextFillColor: gradient ? 'transparent' : tone.fill,
+                      WebkitTextStroke: `0.55px ${tone.stroke}`,
+                      textShadow: tone.shadow,
+                      filter: tone.filter,
+                    };
+                  };
+                  return (
+                    <button
+                      key={theme.id}
+                      onClick={() => changePieceTheme(theme.id)}
+                      className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl border transition-all text-left ${
+                        active
+                          ? 'border-amber-400 bg-amber-400/10 text-white'
+                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700 hover:text-white'
+                      }`}
+                    >
+                      <span className="text-xs font-black">{theme.name}</span>
+                      <span className="flex items-center gap-2 text-2xl leading-none">
+                        <span style={previewStyle('w')}>♔︎</span>
+                        <span style={previewStyle('b')}>♚︎</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             {/* Move history */}
             <div className="bg-slate-900 border border-slate-800 rounded-3xl flex flex-col overflow-hidden shadow-2xl">
