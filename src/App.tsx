@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, type CSSProperties, type DragEvent } from 'react';
+import { useState, useEffect, useCallback, useRef, type DragEvent } from 'react';
 import { Chess } from 'chess.js';
 import type { ModelInfo } from './api/lsStudio';
 import {
@@ -7,16 +7,6 @@ import {
   Gauge, Clock, Users, Zap, Bot, Wifi, Copy, Check, LogOut,
 } from 'lucide-react';
 import { socket } from './socket';
-
-// ─── Unicode chess symbols ───────────────────────────────────────────────────
-const PIECE_SYMBOLS: Record<string, { w: string; b: string }> = {
-  k: { w: '♔︎', b: '♚︎' },
-  q: { w: '♕︎', b: '♛︎' },
-  r: { w: '♖︎', b: '♜︎' },
-  b: { w: '♗︎', b: '♝︎' },
-  n: { w: '♘︎', b: '♞︎' },
-  p: { w: '♙︎', b: '♟︎' },
-};
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 type View = 'home' | 'game' | 'settings' | 'online_lobby';
@@ -122,77 +112,30 @@ const BOARD_THEMES = [
 type BoardThemeId = typeof BOARD_THEMES[number]['id'];
 
 const PIECE_THEMES = [
-  {
-    id: 'classic',
-    name: '经典描边',
-    white: {
-      fill: '#f8fafc',
-      stroke: '#0f172a',
-      shadow: '0 1px 0 rgba(255,255,255,0.8), 0 2px 4px rgba(15,23,42,0.75)',
-      filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.85))',
-    },
-    black: {
-      fill: '#111827',
-      stroke: '#f8fafc',
-      shadow: '0 1px 0 rgba(255,255,255,0.38), 0 2px 3px rgba(0,0,0,0.45)',
-      filter: 'drop-shadow(0 1px 2px rgba(255,255,255,0.38))',
-    },
-  },
-  {
-    id: 'metal',
-    name: '金属立体',
-    white: {
-      fill: '#e5e7eb',
-      stroke: '#475569',
-      gradient: 'linear-gradient(135deg, #ffffff 0%, #94a3b8 38%, #f8fafc 62%, #64748b 100%)',
-      shadow: '0 1px 0 #ffffff, 0 3px 0 #64748b, 0 6px 9px rgba(15,23,42,0.72)',
-      filter: 'drop-shadow(0 5px 6px rgba(15,23,42,0.65))',
-    },
-    black: {
-      fill: '#b45309',
-      stroke: '#1f1304',
-      gradient: 'linear-gradient(135deg, #fde68a 0%, #b45309 42%, #451a03 100%)',
-      shadow: '0 1px 0 #fde68a, 0 3px 0 #78350f, 0 6px 9px rgba(0,0,0,0.78)',
-      filter: 'drop-shadow(0 5px 6px rgba(0,0,0,0.72))',
-    },
-  },
-  {
-    id: 'gem',
-    name: '宝石釉彩',
-    white: {
-      fill: '#a7f3d0',
-      stroke: '#064e3b',
-      gradient: 'linear-gradient(145deg, #ecfeff 0%, #34d399 44%, #0f766e 100%)',
-      shadow: '0 1px 0 rgba(236,254,255,0.95), 0 0 10px rgba(45,212,191,0.42), 0 4px 8px rgba(6,78,59,0.58)',
-      filter: 'drop-shadow(0 4px 5px rgba(20,184,166,0.36))',
-    },
-    black: {
-      fill: '#c084fc',
-      stroke: '#2e1065',
-      gradient: 'linear-gradient(145deg, #f5d0fe 0%, #a855f7 42%, #3b0764 100%)',
-      shadow: '0 1px 0 rgba(250,232,255,0.85), 0 0 10px rgba(168,85,247,0.48), 0 4px 8px rgba(46,16,101,0.65)',
-      filter: 'drop-shadow(0 4px 5px rgba(168,85,247,0.38))',
-    },
-  },
-  {
-    id: 'relief',
-    name: '厚重浮雕',
-    white: {
-      fill: '#fef3c7',
-      stroke: '#3f2a12',
-      gradient: 'linear-gradient(150deg, #fffbeb 0%, #f59e0b 55%, #78350f 100%)',
-      shadow: '0 1px 0 #fff7ed, 0 2px 0 #b45309, 0 4px 0 #78350f, 0 8px 12px rgba(0,0,0,0.72)',
-      filter: 'drop-shadow(0 7px 7px rgba(0,0,0,0.62))',
-    },
-    black: {
-      fill: '#0f172a',
-      stroke: '#cbd5e1',
-      gradient: 'linear-gradient(150deg, #475569 0%, #0f172a 50%, #020617 100%)',
-      shadow: '0 1px 0 rgba(255,255,255,0.42), 0 2px 0 #334155, 0 4px 0 #020617, 0 8px 12px rgba(0,0,0,0.78)',
-      filter: 'drop-shadow(0 7px 7px rgba(0,0,0,0.7))',
-    },
-  },
-  
+  { id: 'cburnett',    name: 'Cburnett' },
+  { id: 'merida',      name: 'Merida' },
+  { id: 'alpha',       name: 'Alpha' },
+  { id: 'staunty',     name: 'Staunty' },
+  { id: 'maestro',     name: 'Maestro' },
+  { id: 'tatiana',     name: 'Tatiana' },
+  { id: 'companion',   name: 'Companion' },
+  { id: 'chess7',      name: 'Chess7' },
+  { id: 'horsey',      name: 'Horsey' },
+  { id: 'pixel',       name: 'Pixel' },
+  { id: 'mpchess',     name: 'MPChess' },
+  { id: 'letter',      name: 'Letter' },
+  { id: 'dubrovny',    name: 'Dubrovny' },
+  { id: 'kosal',       name: 'Kosal' },
+  { id: 'pirouetti',   name: 'Pirouetti' },
+  { id: 'fresca',      name: 'Fresca' },
+  { id: 'governor',    name: 'Governor' },
+  { id: 'fantasy',     name: 'Fantasy' },
+  { id: 'icpieces',    name: 'IC Pieces' },
+  { id: 'shapes',      name: 'Shapes' },
+  { id: 'spatial',     name: 'Spatial' },
+  { id: 'reillycraig', name: 'Reilly Craig' },
+  { id: 'riohacha',    name: 'Riohacha' },
+  { id: 'libra',       name: 'Libra' },
 ] as const;
 
 type PieceThemeId = typeof PIECE_THEMES[number]['id'];
@@ -204,7 +147,7 @@ function getStoredBoardTheme(): BoardThemeId {
 
 function getStoredPieceTheme(): PieceThemeId {
   const stored = localStorage.getItem('chess_piece_theme');
-  return PIECE_THEMES.some(theme => theme.id === stored) ? stored as PieceThemeId : 'classic';
+  return PIECE_THEMES.some(theme => theme.id === stored) ? stored as PieceThemeId : 'cburnett';
 }
 
 // ─── App ─────────────────────────────────────────────────────────────────────
@@ -232,10 +175,13 @@ export default function App() {
   const [aiConfigB, setAiConfigB] = useState<AiConfig>({ ...DEFAULT_CONFIG });
   const [aiConfigW, setAiConfigW] = useState<AiConfig>({ ...DEFAULT_CONFIG });
 
-  // Model list
-  const [models, setModels] = useState<ModelInfo[]>([]);
-  const [modelsError, setModelsError] = useState<string | null>(null);
-  const [loadingModels, setLoadingModels] = useState(false);
+  // Model list — separate state per AI side to avoid EVE mode cross-contamination
+  const [modelsB, setModelsB] = useState<ModelInfo[]>([]);
+  const [modelsErrorB, setModelsErrorB] = useState<string | null>(null);
+  const [loadingModelsB, setLoadingModelsB] = useState(false);
+  const [modelsW, setModelsW] = useState<ModelInfo[]>([]);
+  const [modelsErrorW, setModelsErrorW] = useState<string | null>(null);
+  const [loadingModelsW, setLoadingModelsW] = useState(false);
 
   // ── Online state ───────────────────────────────────────────────────────────
   const [nickname, setNickname] = useState(() => localStorage.getItem('chess_nickname') || '');
@@ -382,9 +328,17 @@ export default function App() {
   }, []);
 
   // ── Model loading ───────────────────────────────────────────────────────────
-  const loadModels = useCallback(async (endpoint: string, apiKey: string) => {
-    setLoadingModels(true);
-    setModelsError(null);
+  type ModelSetters = {
+    setModels: React.Dispatch<React.SetStateAction<ModelInfo[]>>;
+    setError: React.Dispatch<React.SetStateAction<string | null>>;
+    setLoading: React.Dispatch<React.SetStateAction<boolean>>;
+  };
+
+  const loadModels = useCallback(async (
+    endpoint: string, apiKey: string, setters: ModelSetters,
+  ) => {
+    setters.setLoading(true);
+    setters.setError(null);
     try {
       const base = endpoint.replace(/\/v1\/?$/, '');
       const resp = await fetch(`${base}/v1/models`, {
@@ -395,16 +349,19 @@ export default function App() {
       const list: ModelInfo[] = (Array.isArray(json?.data) ? json.data : []).map(
         (m: any) => ({ id: m.id, name: m.id })
       );
-      setModels(list);
+      setters.setModels(list);
     } catch (e: any) {
-      setModelsError(e.message);
+      setters.setError(e.message);
     } finally {
-      setLoadingModels(false);
+      setters.setLoading(false);
     }
   }, []);
 
+  const settersB = { setModels: setModelsB, setError: setModelsErrorB, setLoading: setLoadingModelsB };
+  const settersW = { setModels: setModelsW, setError: setModelsErrorW, setLoading: setLoadingModelsW };
+
   useEffect(() => {
-    if (view === 'settings') loadModels(aiConfigB.endpoint, aiConfigB.apiKey);
+    if (view === 'settings') loadModels(aiConfigB.endpoint, aiConfigB.apiKey, settersB);
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Core move helper (local modes) ──────────────────────────────────────────
@@ -734,7 +691,6 @@ export default function App() {
   const ROWS = boardFlipped ? ['1', '2', '3', '4', '5', '6', '7', '8'] : ['8', '7', '6', '5', '4', '3', '2', '1'];
   const COLS = boardFlipped ? ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'] : ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
   const boardTheme = BOARD_THEMES.find(theme => theme.id === boardThemeId) ?? BOARD_THEMES[0];
-  const pieceTheme = PIECE_THEMES.find(theme => theme.id === pieceThemeId) ?? PIECE_THEMES[0];
   const lastMoveOwner = moveHistory.length === 0 ? null : (moveHistory.length % 2 === 1 ? 'w' : 'b');
   const isOpponentLastMove = gameMode === 'online'
     ? !!myColor && !!lastMoveOwner && lastMoveOwner !== myColor
@@ -752,21 +708,8 @@ export default function App() {
     localStorage.setItem('chess_piece_theme', themeId);
   };
 
-  const getPieceStyle = (color: 'w' | 'b'): CSSProperties => {
-    const tone = color === 'w' ? pieceTheme.white : pieceTheme.black;
-    const gradient = 'gradient' in tone ? tone.gradient : undefined;
-    return {
-      fontSize: 'clamp(1.55rem, 4.8vw, 2.45rem)',
-      color: gradient ? 'transparent' : tone.fill,
-      backgroundImage: gradient,
-      backgroundClip: gradient ? 'text' : undefined,
-      WebkitBackgroundClip: gradient ? 'text' : undefined,
-      WebkitTextFillColor: gradient ? 'transparent' : tone.fill,
-      WebkitTextStroke: `0.8px ${tone.stroke}`,
-      textShadow: tone.shadow,
-      filter: tone.filter,
-    };
-  };
+  const getPieceAsset = (themeId: PieceThemeId, color: 'w' | 'b', type: string) =>
+    `/pieces/${themeId}/${color}${type.toUpperCase()}.svg`;
 
   const fmt = (s: number) =>
     `${Math.floor(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;
@@ -786,8 +729,16 @@ export default function App() {
 
   // ── Model selector ──────────────────────────────────────────────────────────
   const ModelSelector = ({
-    label, config, onChange,
-  }: { label: string; config: AiConfig; onChange: (c: AiConfig) => void }) => (
+    label, config, onChange, models, modelsError, loadingModels, onRefresh,
+  }: {
+    label: string;
+    config: AiConfig;
+    onChange: (c: AiConfig) => void;
+    models: ModelInfo[];
+    modelsError: string | null;
+    loadingModels: boolean;
+    onRefresh: () => void;
+  }) => (
     <div className="space-y-6">
       <div className="text-sm font-black text-slate-300 uppercase tracking-widest border-b border-slate-800 pb-3">
         {label}
@@ -800,15 +751,12 @@ export default function App() {
           {['LM Studio', 'Ollama', 'Custom'].map(p => {
             const key = p.toLowerCase().replace(' ', '-');
             return (
-              <button
-                key={p}
-                onClick={() => onChange({ ...config, provider: key })}
+              <button key={p} onClick={() => onChange({ ...config, provider: key })}
                 className={`py-3 rounded-xl border-2 font-black text-xs uppercase tracking-widest transition-all ${
                   config.provider === key
                     ? 'border-indigo-600 bg-indigo-600/10 text-white'
                     : 'border-slate-800 bg-slate-950 text-slate-600 hover:text-slate-400 hover:border-slate-700'
-                }`}
-              >{p}</button>
+                }`}>{p}</button>
             );
           })}
         </div>
@@ -817,8 +765,7 @@ export default function App() {
         <label className="text-[11px] font-black text-slate-500 flex items-center gap-2 uppercase tracking-[0.2em]">
           <Globe size={12} /> 终端地址（含 /v1）
         </label>
-        <input
-          type="text" value={config.endpoint}
+        <input type="text" value={config.endpoint}
           onChange={e => onChange({ ...config, endpoint: e.target.value })}
           className="w-full bg-slate-950 border-2 border-slate-800 px-4 py-3 rounded-xl focus:border-indigo-500 outline-none font-mono text-sm text-indigo-400 transition-colors"
           placeholder="http://localhost:1234/v1"
@@ -828,8 +775,7 @@ export default function App() {
         <label className="text-[11px] font-black text-slate-500 flex items-center gap-2 uppercase tracking-[0.2em]">
           <Lock size={12} /> API 令牌
         </label>
-        <input
-          type="password" value={config.apiKey}
+        <input type="password" value={config.apiKey}
           onChange={e => onChange({ ...config, apiKey: e.target.value })}
           className="w-full bg-slate-950 border-2 border-slate-800 px-4 py-3 rounded-xl focus:border-indigo-500 outline-none font-mono text-sm transition-colors"
           placeholder="通常留空"
@@ -840,34 +786,28 @@ export default function App() {
           <label className="text-[11px] font-black text-slate-500 flex items-center gap-2 uppercase tracking-[0.2em]">
             <Cpu size={12} /> 选择模型
           </label>
-          <button
-            onClick={() => loadModels(config.endpoint, config.apiKey)}
-            disabled={loadingModels}
+          <button onClick={onRefresh} disabled={loadingModels}
             className="text-[11px] text-indigo-400 hover:text-indigo-300 font-bold uppercase tracking-wider disabled:opacity-40"
           >{loadingModels ? '加载中...' : '↺ 刷新'}</button>
         </div>
         {modelsError ? (
           <div className="text-red-400 text-xs p-3 bg-red-500/10 border border-red-500/20 rounded-xl">
             连接失败：{modelsError}
-            <input
-              type="text" value={config.model}
+            <input type="text" value={config.model}
               onChange={e => onChange({ ...config, model: e.target.value })}
               className="mt-2 w-full bg-slate-950 border border-slate-800 px-3 py-2 rounded-lg outline-none font-mono text-sm text-indigo-400"
               placeholder="手动输入模型名"
             />
           </div>
         ) : models.length > 0 ? (
-          <select
-            value={config.model}
-            onChange={e => onChange({ ...config, model: e.target.value })}
+          <select value={config.model} onChange={e => onChange({ ...config, model: e.target.value })}
             className="w-full bg-slate-950 border-2 border-slate-800 px-4 py-3 rounded-xl focus:border-indigo-500 outline-none font-mono text-sm text-indigo-400 cursor-pointer"
           >
             <option value="" disabled>选择模型...</option>
-            {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {models.map((m: ModelInfo) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
         ) : (
-          <input
-            type="text" value={config.model}
+          <input type="text" value={config.model}
             onChange={e => onChange({ ...config, model: e.target.value })}
             className="w-full bg-slate-950 border-2 border-slate-800 px-4 py-3 rounded-xl focus:border-indigo-500 outline-none font-mono text-sm text-indigo-400"
             placeholder="点击「刷新」或手动输入模型名"
@@ -1294,9 +1234,15 @@ export default function App() {
                           draggable={canDragPiece}
                           onDragStart={event => handlePieceDragStart(event, sq)}
                           onDragEnd={handlePieceDragEnd}
-                          className={`relative z-40 select-none leading-none transition-transform duration-150 hover:scale-110 ${canDragPiece ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}
-                          style={getPieceStyle(piece.color as 'w' | 'b')}
-                        >{PIECE_SYMBOLS[piece.type][piece.color as 'w' | 'b']}</span>
+                          className={`relative z-40 flex h-[79%] w-[79%] select-none items-center justify-center transition-transform duration-150 hover:scale-110 ${canDragPiece ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}
+                        >
+                          <img
+                            src={getPieceAsset(pieceThemeId, piece.color as 'w' | 'b', piece.type)}
+                            alt=""
+                            draggable={false}
+                            className="h-full w-full pointer-events-none select-none object-contain drop-shadow-[0_4px_5px_rgba(0,0,0,0.5)]"
+                          />
+                        </span>
                       )}
                     </div>
                   );
@@ -1446,38 +1392,28 @@ export default function App() {
               <div className="flex items-center gap-3 font-black text-slate-200 tracking-tight mb-3">
                 <Trophy size={16} className="text-amber-400" /> 棋子样式
               </div>
-              <div className="grid grid-cols-1 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {PIECE_THEMES.map(theme => {
                   const active = pieceThemeId === theme.id;
-                  const previewStyle = (color: 'w' | 'b'): CSSProperties => {
-                    const tone = color === 'w' ? theme.white : theme.black;
-                    const gradient = 'gradient' in tone ? tone.gradient : undefined;
-                    return {
-                      color: gradient ? 'transparent' : tone.fill,
-                      backgroundImage: gradient,
-                      backgroundClip: gradient ? 'text' : undefined,
-                      WebkitBackgroundClip: gradient ? 'text' : undefined,
-                      WebkitTextFillColor: gradient ? 'transparent' : tone.fill,
-                      WebkitTextStroke: `0.55px ${tone.stroke}`,
-                      textShadow: tone.shadow,
-                      filter: tone.filter,
-                    };
-                  };
                   return (
                     <button
                       key={theme.id}
                       onClick={() => changePieceTheme(theme.id)}
-                      className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl border transition-all text-left ${
+                      className={`flex items-center gap-3 px-3 py-2 rounded-xl border transition-all text-left ${
                         active
                           ? 'border-amber-400 bg-amber-400/10 text-white'
                           : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700 hover:text-white'
                       }`}
                     >
-                      <span className="text-xs font-black">{theme.name}</span>
-                      <span className="flex items-center gap-2 text-2xl leading-none">
-                        <span style={previewStyle('w')}>♔︎</span>
-                        <span style={previewStyle('b')}>♚︎</span>
+                      <span className="relative grid h-10 w-12 shrink-0 grid-cols-2 overflow-hidden rounded-md border border-black/20 bg-slate-800">
+                        <span className="flex items-center justify-center bg-slate-200">
+                          <img src={getPieceAsset(theme.id, 'w', 'k')} alt="" className="h-9 w-9 object-contain" />
+                        </span>
+                        <span className="flex items-center justify-center bg-slate-500">
+                          <img src={getPieceAsset(theme.id, 'b', 'q')} alt="" className="h-9 w-9 object-contain" />
+                        </span>
                       </span>
+                      <span className="text-xs font-black">{theme.name}</span>
                     </button>
                   );
                 })}
@@ -1579,10 +1515,22 @@ export default function App() {
                 label={gameMode === 'eve' ? '⬛ 黑方 AI（自动对弈黑方）' : '⬛ AI 模型（黑方）'}
                 config={aiConfigB}
                 onChange={setAiConfigB}
+                models={modelsB}
+                modelsError={modelsErrorB}
+                loadingModels={loadingModelsB}
+                onRefresh={() => loadModels(aiConfigB.endpoint, aiConfigB.apiKey, settersB)}
               />
               {gameMode === 'eve' && (
                 <div className="border-t border-slate-800 pt-8">
-                  <ModelSelector label="⬜ 白方 AI（自动对弈白方）" config={aiConfigW} onChange={setAiConfigW} />
+                  <ModelSelector
+                    label="⬜ 白方 AI（自动对弈白方）"
+                    config={aiConfigW}
+                    onChange={setAiConfigW}
+                    models={modelsW}
+                    modelsError={modelsErrorW}
+                    loadingModels={loadingModelsW}
+                    onRefresh={() => loadModels(aiConfigW.endpoint, aiConfigW.apiKey, settersW)}
+                  />
                 </div>
               )}
               {gameMode !== 'eve' && (
