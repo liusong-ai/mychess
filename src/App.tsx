@@ -4,13 +4,11 @@ import type { ModelInfo } from './api/lsStudio';
 import {
   RotateCcw, Settings, Trophy, Cpu, History, BrainCircuit,
   Globe, Lock, Server, Save, ArrowLeft, Terminal, ChevronLeft,
-  Gauge, Clock, Users, Zap, Bot,
+  Gauge, Clock, Users, Zap, Bot, Wifi, Copy, Check, LogOut,
 } from 'lucide-react';
+import { socket } from './socket';
 
 // ─── Unicode chess symbols ───────────────────────────────────────────────────
-// All pieces use the filled glyph set; ︎ forces text-mode rendering so
-// CSS `color` is applied consistently (prevents emoji-mode ignoring the color).
-// White pieces use outline Unicode symbols; black pieces use filled symbols.
 const PIECE_SYMBOLS: Record<string, { w: string; b: string }> = {
   k: { w: '♔︎', b: '♚︎' },
   q: { w: '♕︎', b: '♛︎' },
@@ -21,15 +19,36 @@ const PIECE_SYMBOLS: Record<string, { w: string; b: string }> = {
 };
 
 // ─── Types ───────────────────────────────────────────────────────────────────
-type View = 'home' | 'game' | 'settings';
-type GameMode = 'pvp' | 'pve' | 'eve';
+type View = 'home' | 'game' | 'settings' | 'online_lobby';
+type GameMode = 'pvp' | 'pve' | 'eve' | 'online';
 type Difficulty = 'easy' | 'medium' | 'hard';
+type LobbyTab = 'list' | 'create' | 'join';
 
 interface AiConfig {
   endpoint: string;
   model: string;
   provider: string;
   apiKey: string;
+}
+
+interface OnlineRoom {
+  roomId: string;
+  name: string;
+  status: 'waiting' | 'playing' | 'finished';
+  white: { nickname: string } | null;
+  black: { nickname: string } | null;
+  fen: string;
+  history: string[];
+  lastMove: { from: string; to: string } | null;
+  clocks: { w: number; b: number };
+}
+
+interface RoomSummary {
+  roomId: string;
+  name: string;
+  hasPassword: boolean;
+  status: 'waiting' | 'playing' | 'finished';
+  playerCount: number;
 }
 
 const DEFAULT_CONFIG: AiConfig = {
@@ -39,7 +58,7 @@ const DEFAULT_CONFIG: AiConfig = {
   apiKey: '',
 };
 
-const CLOCK_INIT = 10 * 60; // 10 minutes per side
+const CLOCK_INIT = 10 * 60;
 
 // ─── App ─────────────────────────────────────────────────────────────────────
 export default function App() {
@@ -60,13 +79,27 @@ export default function App() {
   const [isAiThinking, setIsAiThinking] = useState<{ w: boolean; b: boolean }>({ w: false, b: false });
   const [aiLogs, setAiLogs] = useState<string[]>([]);
   const [difficulty, setDifficulty] = useState<Difficulty>('medium');
-  const [aiConfigB, setAiConfigB] = useState<AiConfig>({ ...DEFAULT_CONFIG }); // black AI
-  const [aiConfigW, setAiConfigW] = useState<AiConfig>({ ...DEFAULT_CONFIG }); // white AI (EVE mode)
+  const [aiConfigB, setAiConfigB] = useState<AiConfig>({ ...DEFAULT_CONFIG });
+  const [aiConfigW, setAiConfigW] = useState<AiConfig>({ ...DEFAULT_CONFIG });
 
   // Model list
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [loadingModels, setLoadingModels] = useState(false);
+
+  // ── Online state ───────────────────────────────────────────────────────────
+  const [nickname, setNickname] = useState(() => localStorage.getItem('chess_nickname') || '');
+  const [onlineRoom, setOnlineRoom] = useState<OnlineRoom | null>(null);
+  const [myColor, setMyColor] = useState<'w' | 'b' | null>(null);
+  const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([]);
+  const [onlineError, setOnlineError] = useState('');
+  const [onlineResult, setOnlineResult] = useState<{ reason: string; winner: string | null } | null>(null);
+  const [lobbyTab, setLobbyTab] = useState<LobbyTab>('list');
+  const [createForm, setCreateForm] = useState({ name: '', password: '', isPublic: true });
+  const [joinRoomId, setJoinRoomId] = useState('');
+  const [joinPassword, setJoinPassword] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [opponentDisconnected, setOpponentDisconnected] = useState(false);
 
   // Refs
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -83,15 +116,102 @@ export default function App() {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [aiLogs]);
 
-  // ── Clock — only ticks when actually playing ────────────────────────────────
+  // ── Clock — only ticks for local modes ─────────────────────────────────────
   useEffect(() => {
-    if (view !== 'game' || game.isGameOver()) return;
+    if (view !== 'game' || gameMode === 'online' || game.isGameOver()) return;
     const side = game.turn() as 'w' | 'b';
     const id = setInterval(() => {
       setClocks(c => ({ ...c, [side]: Math.max(0, c[side] - 1) }));
     }, 1000);
     return () => clearInterval(id);
-  }, [view, game]);
+  }, [view, game, gameMode]);
+
+  // ── Socket event handlers ───────────────────────────────────────────────────
+  useEffect(() => {
+    socket.on('room_joined', ({ room, color, token }: { room: OnlineRoom; color: 'w' | 'b'; token: string }) => {
+      setOnlineRoom(room);
+      setMyColor(color);
+      localStorage.setItem('chess_token', token);
+      localStorage.setItem('chess_roomId', room.roomId);
+      setGame(new Chess(room.fen));
+      setMoveHistory(room.history);
+      setClocks(room.clocks);
+      setLastMove(room.lastMove);
+      setOnlineError('');
+      setOnlineResult(null);
+      setOpponentDisconnected(false);
+      setGameMode('online');
+      setView('game');
+    });
+
+    socket.on('room_rejoined', ({ room, color, token }: { room: OnlineRoom; color: 'w' | 'b'; token: string }) => {
+      setOnlineRoom(room);
+      setMyColor(color);
+      localStorage.setItem('chess_token', token);
+      setGame(new Chess(room.fen));
+      setMoveHistory(room.history);
+      setClocks(room.clocks);
+      setLastMove(room.lastMove);
+      setOpponentDisconnected(false);
+      setGameMode('online');
+      setView('game');
+    });
+
+    socket.on('game_started', ({ room }: { room: OnlineRoom }) => {
+      setOnlineRoom(room);
+      setGame(new Chess(room.fen));
+      setClocks(room.clocks);
+      setOpponentDisconnected(false);
+    });
+
+    socket.on('move_made', ({ fen, history, lastMove: lm, clocks: c }: {
+      fen: string; history: string[]; lastMove: { from: string; to: string }; clocks: { w: number; b: number };
+    }) => {
+      setGame(new Chess(fen));
+      setMoveHistory(history);
+      setLastMove(lm);
+      setClocks(c);
+      setOnlineRoom(prev => prev ? { ...prev, fen, history, lastMove: lm, clocks: c } : prev);
+    });
+
+    socket.on('clock_tick', ({ clocks: c }: { clocks: { w: number; b: number } }) => {
+      setClocks(c);
+    });
+
+    socket.on('game_over', ({ reason, winner }: { reason: string; winner: string | null }) => {
+      setOnlineResult({ reason, winner });
+      setOnlineRoom(prev => prev ? { ...prev, status: 'finished' } : prev);
+    });
+
+    socket.on('player_disconnected', () => {
+      setOpponentDisconnected(true);
+    });
+
+    socket.on('player_reconnected', () => {
+      setOpponentDisconnected(false);
+    });
+
+    socket.on('rooms_list', ({ rooms }: { rooms: RoomSummary[] }) => {
+      setPublicRooms(rooms);
+    });
+
+    socket.on('error', ({ message }: { message: string }) => {
+      setOnlineError(message);
+    });
+
+    return () => {
+      socket.off('room_joined');
+      socket.off('room_rejoined');
+      socket.off('game_started');
+      socket.off('move_made');
+      socket.off('clock_tick');
+      socket.off('game_over');
+      socket.off('player_disconnected');
+      socket.off('player_reconnected');
+      socket.off('rooms_list');
+      socket.off('error');
+    };
+  }, []);
 
   // ── Model loading ───────────────────────────────────────────────────────────
   const loadModels = useCallback(async (endpoint: string, apiKey: string) => {
@@ -119,7 +239,7 @@ export default function App() {
     if (view === 'settings') loadModels(aiConfigB.endpoint, aiConfigB.apiKey);
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Core move helper ────────────────────────────────────────────────────────
+  // ── Core move helper (local modes) ──────────────────────────────────────────
   const applyMove = useCallback(
     (move: { from: string; to: string; promotion?: string }) => {
       try {
@@ -148,11 +268,42 @@ export default function App() {
 
   const onSquareClick = (square: string) => {
     const turn = game.turn() as 'w' | 'b';
-    // Block clicks when it's an AI's turn
+
+    // ── Online mode ──────────────────────────────────────────────────────────
+    if (gameMode === 'online') {
+      if (!myColor || turn !== myColor) return;
+      if (onlineRoom?.status !== 'playing') return;
+
+      if (selectedSquare === square) {
+        setSelectedSquare(null);
+        setOptionSquares([]);
+        return;
+      }
+      if (selectedSquare) {
+        const legal = game.moves({ square: selectedSquare as any, verbose: true }) as any[];
+        const mv = legal.find(m => m.to === square);
+        if (mv) {
+          socket.emit('make_move', { from: selectedSquare, to: square, promotion: 'q' });
+          setSelectedSquare(null);
+          setOptionSquares([]);
+          return;
+        }
+      }
+      const piece = game.get(square as any);
+      if (piece && piece.color === myColor) {
+        setSelectedSquare(square);
+        getMoveOptions(square);
+      } else {
+        setSelectedSquare(null);
+        setOptionSquares([]);
+      }
+      return;
+    }
+
+    // ── Local modes ──────────────────────────────────────────────────────────
     if (isAiThinking[turn]) return;
-    if (gameMode === 'pvp') { /* both sides are human, always allow */ }
-    else if (gameMode === 'pve' && turn === 'b') return; // black is AI
-    else if (gameMode === 'eve') return; // both are AI
+    if (gameMode === 'pve' && turn === 'b') return;
+    if (gameMode === 'eve') return;
 
     if (selectedSquare === square) {
       setSelectedSquare(null);
@@ -276,22 +427,19 @@ export default function App() {
     }
   }, [difficulty, applyMove, addLog]);
 
-  // Trigger AI when game object changes (= after each move)
   useEffect(() => {
-    if (view !== 'game' || game.isGameOver()) return;
+    if (view !== 'game' || gameMode === 'online' || game.isGameOver()) return;
     const turn = game.turn() as 'w' | 'b';
-
     if (gameMode === 'pvp') return;
     if (gameMode === 'pve' && turn === 'b') {
       runAiMove('b', aiConfigB);
     } else if (gameMode === 'eve') {
-      // Small delay between AI moves for readability
       const t = setTimeout(() => runAiMove(turn, turn === 'w' ? aiConfigW : aiConfigB), 300);
       return () => clearTimeout(t);
     }
   }, [game, view]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Reset / start ───────────────────────────────────────────────────────────
+  // ── Local game reset / start ────────────────────────────────────────────────
   const startGame = (mode: GameMode) => {
     setGameMode(mode);
     setGame(new Chess());
@@ -302,6 +450,7 @@ export default function App() {
     setAiLogs([]);
     setSelectedSquare(null);
     setOptionSquares([]);
+    setOnlineResult(null);
     setView('game');
   };
 
@@ -316,9 +465,63 @@ export default function App() {
     setOptionSquares([]);
   };
 
+  // ── Online actions ──────────────────────────────────────────────────────────
+  const goOnlineLobby = () => {
+    socket.connect();
+    socket.emit('get_rooms');
+    setPublicRooms([]);
+    setOnlineError('');
+    setLobbyTab('list');
+    setView('online_lobby');
+  };
+
+  const saveNickname = (n: string) => {
+    setNickname(n);
+    localStorage.setItem('chess_nickname', n);
+  };
+
+  const handleCreateRoom = () => {
+    if (!nickname.trim()) return setOnlineError('请先输入昵称');
+    setOnlineError('');
+    socket.emit('create_room', {
+      name: createForm.name,
+      password: createForm.password,
+      isPublic: createForm.isPublic,
+      nickname: nickname.trim(),
+    });
+  };
+
+  const handleJoinRoom = (roomId: string, password = '') => {
+    if (!nickname.trim()) return setOnlineError('请先输入昵称');
+    setOnlineError('');
+    socket.emit('join_room', { roomId, password, nickname: nickname.trim() });
+  };
+
+  const handleResign = () => {
+    socket.emit('resign');
+  };
+
+  const leaveOnlineGame = () => {
+    socket.disconnect();
+    setOnlineRoom(null);
+    setMyColor(null);
+    setOnlineResult(null);
+    setOpponentDisconnected(false);
+    setView('home');
+    setGameMode('pve');
+  };
+
+  const copyRoomId = () => {
+    if (!onlineRoom) return;
+    navigator.clipboard.writeText(onlineRoom.roomId);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   // ── Helpers ─────────────────────────────────────────────────────────────────
-  const ROWS = ['8', '7', '6', '5', '4', '3', '2', '1'];
-  const COLS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  const boardFlipped = gameMode === 'online' && myColor === 'b';
+  const ROWS = boardFlipped ? ['1', '2', '3', '4', '5', '6', '7', '8'] : ['8', '7', '6', '5', '4', '3', '2', '1'];
+  const COLS = boardFlipped ? ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'] : ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
   const fmt = (s: number) =>
     `${Math.floor(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;
@@ -331,22 +534,19 @@ export default function App() {
   }[difficulty];
 
   const thinkingAny = isAiThinking.w || isAiThinking.b;
-  const gameModeLabel = { pvp: '双人对战', pve: '人机对战', eve: 'AI 对战' }[gameMode];
+  const gameModeLabel = { pvp: '双人对战', pve: '人机对战', eve: 'AI 对战', online: '线上对战' }[gameMode];
 
-  // ── Model selector sub-component (avoids repetition) ────────────────────────
+  const onlineTurn = gameMode === 'online' ? game.turn() as 'w' | 'b' : null;
+  const isMyTurn = gameMode === 'online' && onlineTurn === myColor;
+
+  // ── Model selector ──────────────────────────────────────────────────────────
   const ModelSelector = ({
     label, config, onChange,
-  }: {
-    label: string;
-    config: AiConfig;
-    onChange: (c: AiConfig) => void;
-  }) => (
+  }: { label: string; config: AiConfig; onChange: (c: AiConfig) => void }) => (
     <div className="space-y-6">
       <div className="text-sm font-black text-slate-300 uppercase tracking-widest border-b border-slate-800 pb-3">
         {label}
       </div>
-
-      {/* Provider */}
       <div className="space-y-3">
         <label className="text-[11px] font-black text-slate-500 flex items-center gap-2 uppercase tracking-[0.2em]">
           <Server size={12} /> 引擎类型
@@ -363,43 +563,33 @@ export default function App() {
                     ? 'border-indigo-600 bg-indigo-600/10 text-white'
                     : 'border-slate-800 bg-slate-950 text-slate-600 hover:text-slate-400 hover:border-slate-700'
                 }`}
-              >
-                {p}
-              </button>
+              >{p}</button>
             );
           })}
         </div>
       </div>
-
-      {/* Endpoint */}
       <div className="space-y-2">
         <label className="text-[11px] font-black text-slate-500 flex items-center gap-2 uppercase tracking-[0.2em]">
           <Globe size={12} /> 终端地址（含 /v1）
         </label>
         <input
-          type="text"
-          value={config.endpoint}
+          type="text" value={config.endpoint}
           onChange={e => onChange({ ...config, endpoint: e.target.value })}
           className="w-full bg-slate-950 border-2 border-slate-800 px-4 py-3 rounded-xl focus:border-indigo-500 outline-none font-mono text-sm text-indigo-400 transition-colors"
           placeholder="http://localhost:1234/v1"
         />
       </div>
-
-      {/* API Key */}
       <div className="space-y-2">
         <label className="text-[11px] font-black text-slate-500 flex items-center gap-2 uppercase tracking-[0.2em]">
           <Lock size={12} /> API 令牌
         </label>
         <input
-          type="password"
-          value={config.apiKey}
+          type="password" value={config.apiKey}
           onChange={e => onChange({ ...config, apiKey: e.target.value })}
           className="w-full bg-slate-950 border-2 border-slate-800 px-4 py-3 rounded-xl focus:border-indigo-500 outline-none font-mono text-sm transition-colors"
           placeholder="通常留空"
         />
       </div>
-
-      {/* Model */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <label className="text-[11px] font-black text-slate-500 flex items-center gap-2 uppercase tracking-[0.2em]">
@@ -409,16 +599,13 @@ export default function App() {
             onClick={() => loadModels(config.endpoint, config.apiKey)}
             disabled={loadingModels}
             className="text-[11px] text-indigo-400 hover:text-indigo-300 font-bold uppercase tracking-wider disabled:opacity-40"
-          >
-            {loadingModels ? '加载中...' : '↺ 刷新'}
-          </button>
+          >{loadingModels ? '加载中...' : '↺ 刷新'}</button>
         </div>
         {modelsError ? (
           <div className="text-red-400 text-xs p-3 bg-red-500/10 border border-red-500/20 rounded-xl">
             连接失败：{modelsError}
             <input
-              type="text"
-              value={config.model}
+              type="text" value={config.model}
               onChange={e => onChange({ ...config, model: e.target.value })}
               className="mt-2 w-full bg-slate-950 border border-slate-800 px-3 py-2 rounded-lg outline-none font-mono text-sm text-indigo-400"
               placeholder="手动输入模型名"
@@ -435,8 +622,7 @@ export default function App() {
           </select>
         ) : (
           <input
-            type="text"
-            value={config.model}
+            type="text" value={config.model}
             onChange={e => onChange({ ...config, model: e.target.value })}
             className="w-full bg-slate-950 border-2 border-slate-800 px-4 py-3 rounded-xl focus:border-indigo-500 outline-none font-mono text-sm text-indigo-400"
             placeholder="点击「刷新」或手动输入模型名"
@@ -452,10 +638,9 @@ export default function App() {
 
       {/* ── Global header ── */}
       <div className="w-full max-w-6xl flex justify-between items-center mb-10">
-        <div
-          className="flex items-center gap-5 group cursor-pointer"
-          onClick={() => setView('home')}
-        >
+        <div className="flex items-center gap-5 group cursor-pointer" onClick={() => {
+          if (gameMode === 'online') leaveOnlineGame(); else setView('home');
+        }}>
           <div className="p-4 bg-gradient-to-br from-indigo-600 to-purple-600 rounded-[1.5rem] shadow-2xl shadow-indigo-500/30 group-hover:scale-110 transition-transform duration-500">
             <Trophy size={32} className="text-white" />
           </div>
@@ -465,28 +650,28 @@ export default function App() {
             </h1>
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-              <p className="text-[10px] font-black text-slate-500 tracking-[0.3em] uppercase">
-                Ready for Checkmate
-              </p>
+              <p className="text-[10px] font-black text-slate-500 tracking-[0.3em] uppercase">Ready for Checkmate</p>
             </div>
           </div>
         </div>
         <div className="flex gap-3">
           {view !== 'home' && (
             <button
-              onClick={() => setView('home')}
+              onClick={() => { if (gameMode === 'online') leaveOnlineGame(); else setView('home'); }}
               className="flex items-center gap-2 px-5 py-3 bg-slate-900 border border-slate-800 rounded-2xl hover:border-slate-700 transition-all text-slate-400 font-bold text-sm"
             >
               <ArrowLeft size={16} /> 主页
             </button>
           )}
-          <button
-            onClick={() => setView('settings')}
-            className="flex items-center gap-3 px-6 py-3 bg-slate-900 border border-slate-800 rounded-2xl hover:border-indigo-500/50 hover:bg-slate-800 transition-all text-white font-black text-sm shadow-2xl group"
-          >
-            <Settings size={18} className="text-indigo-500 group-hover:rotate-90 transition-transform duration-500" />
-            模型设置
-          </button>
+          {gameMode !== 'online' && (
+            <button
+              onClick={() => setView('settings')}
+              className="flex items-center gap-3 px-6 py-3 bg-slate-900 border border-slate-800 rounded-2xl hover:border-indigo-500/50 hover:bg-slate-800 transition-all text-white font-black text-sm shadow-2xl group"
+            >
+              <Settings size={18} className="text-indigo-500 group-hover:rotate-90 transition-transform duration-500" />
+              模型设置
+            </button>
+          )}
         </div>
       </div>
 
@@ -500,69 +685,42 @@ export default function App() {
             <p className="text-slate-500 text-sm">选择模式后点击开始，计时器将随游戏启动</p>
           </div>
 
-          {/* Mode cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 w-full">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 w-full">
             {/* PVP */}
-            <button
-              onClick={() => setGameMode('pvp')}
-              className={`relative flex flex-col items-center gap-4 p-8 rounded-3xl border-2 transition-all text-left group ${
-                gameMode === 'pvp'
-                  ? 'border-indigo-500 bg-indigo-500/10 shadow-[0_0_30px_rgba(99,102,241,0.2)]'
-                  : 'border-slate-800 bg-slate-900 hover:border-slate-700'
-              }`}
-            >
-              <div className={`p-4 rounded-2xl transition-all ${gameMode === 'pvp' ? 'bg-indigo-600' : 'bg-slate-800'}`}>
-                <Users size={32} className="text-white" />
-              </div>
-              <div>
-                <div className="font-black text-xl mb-2">双人对战</div>
-                <div className="text-slate-500 text-sm leading-relaxed">两名玩家在同一设备上轮流落子，无需配置模型</div>
-              </div>
-              {gameMode === 'pvp' && (
-                <div className="absolute top-4 right-4 w-3 h-3 rounded-full bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.8)]" />
-              )}
+            <button onClick={() => setGameMode('pvp')}
+              className={`relative flex flex-col items-center gap-4 p-8 rounded-3xl border-2 transition-all text-left ${
+                gameMode === 'pvp' ? 'border-indigo-500 bg-indigo-500/10 shadow-[0_0_30px_rgba(99,102,241,0.2)]' : 'border-slate-800 bg-slate-900 hover:border-slate-700'
+              }`}>
+              <div className={`p-4 rounded-2xl ${gameMode === 'pvp' ? 'bg-indigo-600' : 'bg-slate-800'}`}><Users size={32} className="text-white" /></div>
+              <div><div className="font-black text-xl mb-2">双人对战</div><div className="text-slate-500 text-sm leading-relaxed">两名玩家在同一设备上轮流落子</div></div>
+              {gameMode === 'pvp' && <div className="absolute top-4 right-4 w-3 h-3 rounded-full bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.8)]" />}
             </button>
 
             {/* PVE */}
-            <button
-              onClick={() => setGameMode('pve')}
-              className={`relative flex flex-col items-center gap-4 p-8 rounded-3xl border-2 transition-all text-left group ${
-                gameMode === 'pve'
-                  ? 'border-purple-500 bg-purple-500/10 shadow-[0_0_30px_rgba(168,85,247,0.2)]'
-                  : 'border-slate-800 bg-slate-900 hover:border-slate-700'
-              }`}
-            >
-              <div className={`p-4 rounded-2xl transition-all ${gameMode === 'pve' ? 'bg-purple-600' : 'bg-slate-800'}`}>
-                <Bot size={32} className="text-white" />
-              </div>
-              <div>
-                <div className="font-black text-xl mb-2">人机对战</div>
-                <div className="text-slate-500 text-sm leading-relaxed">白方（你）对阵 AI 黑方，支持难度调节</div>
-              </div>
-              {gameMode === 'pve' && (
-                <div className="absolute top-4 right-4 w-3 h-3 rounded-full bg-purple-500 shadow-[0_0_8px_rgba(168,85,247,0.8)]" />
-              )}
+            <button onClick={() => setGameMode('pve')}
+              className={`relative flex flex-col items-center gap-4 p-8 rounded-3xl border-2 transition-all text-left ${
+                gameMode === 'pve' ? 'border-purple-500 bg-purple-500/10 shadow-[0_0_30px_rgba(168,85,247,0.2)]' : 'border-slate-800 bg-slate-900 hover:border-slate-700'
+              }`}>
+              <div className={`p-4 rounded-2xl ${gameMode === 'pve' ? 'bg-purple-600' : 'bg-slate-800'}`}><Bot size={32} className="text-white" /></div>
+              <div><div className="font-black text-xl mb-2">人机对战</div><div className="text-slate-500 text-sm leading-relaxed">白方（你）对阵 AI 黑方</div></div>
+              {gameMode === 'pve' && <div className="absolute top-4 right-4 w-3 h-3 rounded-full bg-purple-500 shadow-[0_0_8px_rgba(168,85,247,0.8)]" />}
             </button>
 
             {/* EVE */}
-            <button
-              onClick={() => setGameMode('eve')}
-              className={`relative flex flex-col items-center gap-4 p-8 rounded-3xl border-2 transition-all text-left group ${
-                gameMode === 'eve'
-                  ? 'border-amber-500 bg-amber-500/10 shadow-[0_0_30px_rgba(245,158,11,0.2)]'
-                  : 'border-slate-800 bg-slate-900 hover:border-slate-700'
-              }`}
-            >
-              <div className={`p-4 rounded-2xl transition-all ${gameMode === 'eve' ? 'bg-amber-600' : 'bg-slate-800'}`}>
-                <Zap size={32} className="text-white" />
-              </div>
-              <div>
-                <div className="font-black text-xl mb-2">AI 对战</div>
-                <div className="text-slate-500 text-sm leading-relaxed">两个 AI 模型自动对弈，分别配置白方与黑方</div>
-              </div>
-              {gameMode === 'eve' && (
-                <div className="absolute top-4 right-4 w-3 h-3 rounded-full bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.8)]" />
-              )}
+            <button onClick={() => setGameMode('eve')}
+              className={`relative flex flex-col items-center gap-4 p-8 rounded-3xl border-2 transition-all text-left ${
+                gameMode === 'eve' ? 'border-amber-500 bg-amber-500/10 shadow-[0_0_30px_rgba(245,158,11,0.2)]' : 'border-slate-800 bg-slate-900 hover:border-slate-700'
+              }`}>
+              <div className={`p-4 rounded-2xl ${gameMode === 'eve' ? 'bg-amber-600' : 'bg-slate-800'}`}><Zap size={32} className="text-white" /></div>
+              <div><div className="font-black text-xl mb-2">AI 对战</div><div className="text-slate-500 text-sm leading-relaxed">两个 AI 模型自动对弈</div></div>
+              {gameMode === 'eve' && <div className="absolute top-4 right-4 w-3 h-3 rounded-full bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.8)]" />}
+            </button>
+
+            {/* Online */}
+            <button onClick={goOnlineLobby}
+              className="relative flex flex-col items-center gap-4 p-8 rounded-3xl border-2 transition-all text-left border-slate-800 bg-slate-900 hover:border-emerald-500/50 hover:bg-emerald-500/5 group">
+              <div className="p-4 rounded-2xl bg-slate-800 group-hover:bg-emerald-700 transition-colors"><Wifi size={32} className="text-white" /></div>
+              <div><div className="font-black text-xl mb-2">线上对战</div><div className="text-slate-500 text-sm leading-relaxed">创建或加入房间，与他人实时对弈</div></div>
             </button>
           </div>
 
@@ -581,88 +739,251 @@ export default function App() {
                   hard: 'border-red-500 bg-red-500/10 text-red-400',
                 }[d];
                 return (
-                  <button
-                    key={d}
-                    onClick={() => setDifficulty(d)}
+                  <button key={d} onClick={() => setDifficulty(d)}
                     className={`py-3 rounded-xl text-sm font-black uppercase tracking-wide transition-all border-2 ${
                       active ? activeStyle : 'border-slate-800 bg-slate-950 text-slate-600 hover:text-slate-400 hover:border-slate-700'
-                    }`}
-                  >
-                    {label}
-                  </button>
+                    }`}>{label}</button>
                 );
               })}
             </div>
           </div>
 
-          {/* Start button */}
           <button
             onClick={() => startGame(gameMode)}
             className="w-full py-6 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-[1.5rem] font-black text-2xl shadow-2xl shadow-indigo-500/30 transition-all active:scale-[0.98] tracking-tight"
-          >
-            开始游戏
-          </button>
+          >开始游戏</button>
         </div>
       )}
 
       {/* ══════════════════════════════════════════════
-          GAME VIEW
+          ONLINE LOBBY
+      ══════════════════════════════════════════════ */}
+      {view === 'online_lobby' && (
+        <div className="w-full max-w-2xl flex flex-col gap-6 animate-in fade-in duration-300">
+          {/* Nickname */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2">
+              <Users size={12} /> 你的昵称
+            </label>
+            <input
+              type="text" value={nickname} maxLength={16}
+              onChange={e => saveNickname(e.target.value)}
+              className="w-full bg-slate-950 border-2 border-slate-800 px-4 py-3 rounded-xl focus:border-indigo-500 outline-none text-base font-bold transition-colors"
+              placeholder="输入昵称（最多16字）"
+            />
+          </div>
+
+          {/* Error */}
+          {onlineError && (
+            <div className="px-4 py-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400 text-sm font-bold">
+              {onlineError}
+            </div>
+          )}
+
+          {/* Tabs */}
+          <div className="flex gap-2">
+            {(['list', 'create', 'join'] as LobbyTab[]).map(t => {
+              const labels = { list: '公开房间', create: '创建房间', join: '加入房间' };
+              return (
+                <button key={t} onClick={() => { setLobbyTab(t); if (t === 'list') socket.emit('get_rooms'); }}
+                  className={`flex-1 py-3 rounded-xl font-black text-sm uppercase tracking-wide transition-all ${
+                    lobbyTab === t ? 'bg-indigo-600 text-white' : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                  }`}>{labels[t]}</button>
+              );
+            })}
+          </div>
+
+          {/* Public room list */}
+          {lobbyTab === 'list' && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-800 flex justify-between items-center">
+                <span className="font-black text-slate-300">等待中的房间</span>
+                <button onClick={() => socket.emit('get_rooms')} className="text-xs text-indigo-400 font-bold hover:text-indigo-300">↺ 刷新</button>
+              </div>
+              <div className="divide-y divide-slate-800/60">
+                {publicRooms.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-12 text-slate-600">
+                    <Wifi size={36} className="mb-3 opacity-40" />
+                    <p className="text-sm">暂无公开房间，去创建一个吧</p>
+                  </div>
+                ) : publicRooms.map(r => (
+                  <div key={r.roomId} className="flex items-center justify-between px-5 py-4 hover:bg-slate-800/40 transition-colors">
+                    <div>
+                      <div className="font-bold text-slate-200">{r.name}</div>
+                      <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-2">
+                        <span className="font-mono">{r.roomId}</span>
+                        {r.hasPassword && <span className="flex items-center gap-1"><Lock size={10} /> 需要密码</span>}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        if (r.hasPassword) {
+                          const pwd = prompt('请输入房间密码') || '';
+                          handleJoinRoom(r.roomId, pwd);
+                        } else {
+                          handleJoinRoom(r.roomId);
+                        }
+                      }}
+                      className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-black text-sm transition-all active:scale-95"
+                    >加入</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Create room */}
+          {lobbyTab === 'create' && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
+              <div className="space-y-2">
+                <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest">房间名称</label>
+                <input
+                  type="text" value={createForm.name} maxLength={30}
+                  onChange={e => setCreateForm(f => ({ ...f, name: e.target.value }))}
+                  className="w-full bg-slate-950 border-2 border-slate-800 px-4 py-3 rounded-xl focus:border-indigo-500 outline-none text-sm font-bold transition-colors"
+                  placeholder={`${nickname || '玩家'} 的房间`}
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1"><Lock size={11} /> 密码（可选）</label>
+                <input
+                  type="text" value={createForm.password} maxLength={20}
+                  onChange={e => setCreateForm(f => ({ ...f, password: e.target.value }))}
+                  className="w-full bg-slate-950 border-2 border-slate-800 px-4 py-3 rounded-xl focus:border-indigo-500 outline-none text-sm font-mono transition-colors"
+                  placeholder="留空则无密码"
+                />
+              </div>
+              <div className="flex items-center justify-between p-4 bg-slate-800/40 rounded-xl">
+                <span className="text-sm font-bold text-slate-300">公开房间（显示在列表中）</span>
+                <button
+                  onClick={() => setCreateForm(f => ({ ...f, isPublic: !f.isPublic }))}
+                  className={`w-12 h-6 rounded-full transition-all ${createForm.isPublic ? 'bg-indigo-600' : 'bg-slate-700'}`}
+                >
+                  <div className={`w-5 h-5 bg-white rounded-full mx-0.5 transition-transform ${createForm.isPublic ? 'translate-x-6' : 'translate-x-0'}`} />
+                </button>
+              </div>
+              <button
+                onClick={handleCreateRoom}
+                className="w-full py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-2xl font-black text-lg transition-all active:scale-[0.98]"
+              >创建并进入房间</button>
+            </div>
+          )}
+
+          {/* Join by ID */}
+          {lobbyTab === 'join' && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
+              <div className="space-y-2">
+                <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest">房间号</label>
+                <input
+                  type="text" value={joinRoomId} maxLength={6}
+                  onChange={e => setJoinRoomId(e.target.value.toUpperCase())}
+                  className="w-full bg-slate-950 border-2 border-slate-800 px-4 py-3 rounded-xl focus:border-indigo-500 outline-none text-xl font-mono font-black text-center tracking-[0.3em] transition-colors"
+                  placeholder="A3F7K2"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1"><Lock size={11} /> 密码（如有）</label>
+                <input
+                  type="text" value={joinPassword}
+                  onChange={e => setJoinPassword(e.target.value)}
+                  className="w-full bg-slate-950 border-2 border-slate-800 px-4 py-3 rounded-xl focus:border-indigo-500 outline-none text-sm font-mono transition-colors"
+                  placeholder="无密码留空"
+                />
+              </div>
+              <button
+                onClick={() => handleJoinRoom(joinRoomId, joinPassword)}
+                disabled={joinRoomId.length !== 6}
+                className="w-full py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-2xl font-black text-lg transition-all active:scale-[0.98]"
+              >加入房间</button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ══════════════════════════════════════════════
+          GAME VIEW  (local + online)
       ══════════════════════════════════════════════ */}
       {view === 'game' && (
         <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Left column */}
           <div className="lg:col-span-8 space-y-5">
             {/* Status bar */}
-            <div
-              className={`relative overflow-hidden p-4 rounded-2xl bg-slate-900 border border-slate-800 transition-all duration-500 ${
-                thinkingAny ? 'ring-2 ring-purple-600/50 shadow-2xl shadow-purple-600/20' : ''
-              }`}
-            >
+            <div className={`relative overflow-hidden p-4 rounded-2xl bg-slate-900 border border-slate-800 transition-all duration-500 ${
+              thinkingAny ? 'ring-2 ring-purple-600/50 shadow-2xl shadow-purple-600/20' : ''
+            }`}>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-4">
-                  <div className={`p-3 rounded-xl transition-all ${thinkingAny ? 'bg-purple-600 animate-pulse' : 'bg-slate-800 text-slate-500'}`}>
-                    <Cpu size={22} />
+                  <div className={`p-3 rounded-xl transition-all ${
+                    gameMode === 'online'
+                      ? (isMyTurn ? 'bg-emerald-600' : 'bg-slate-800 text-slate-500')
+                      : (thinkingAny ? 'bg-purple-600 animate-pulse' : 'bg-slate-800 text-slate-500')
+                  }`}>
+                    {gameMode === 'online' ? <Wifi size={22} /> : <Cpu size={22} />}
                   </div>
                   <div>
                     <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-0.5">{gameModeLabel}</div>
                     <div className="font-black text-slate-200 text-base leading-none">
-                      {gameMode === 'pvp'
+                      {gameMode === 'online'
+                        ? (onlineRoom?.status === 'waiting'
+                          ? '等待对手加入...'
+                          : isMyTurn ? '轮到你了' : '对手思考中...')
+                        : gameMode === 'pvp'
                         ? (game.turn() === 'w' ? '白方落子' : '黑方落子')
                         : gameMode === 'pve'
-                        ? (game.turn() === 'w' ? '你的回合' : `AI 思考中…`)
-                        : (game.turn() === 'w' ? `白方 AI 思考中…` : `黑方 AI 思考中…`)}
+                        ? (game.turn() === 'w' ? '你的回合' : 'AI 思考中…')
+                        : (game.turn() === 'w' ? '白方 AI 思考中…' : '黑方 AI 思考中…')}
                     </div>
                   </div>
                 </div>
 
                 {/* Clocks */}
                 <div className="flex items-center gap-5">
+                  {gameMode === 'online' && onlineRoom && (
+                    <div className="text-xs text-slate-500 font-mono hidden sm:block">
+                      {myColor === 'w' ? '⬜ 白方' : '⬛ 黑方'}
+                    </div>
+                  )}
                   <div className="text-center">
                     <div className="text-[9px] text-slate-500 uppercase tracking-widest mb-1 flex items-center gap-1 justify-center">
-                      <Clock size={9} /> {gameMode === 'eve' ? '白方 AI' : gameMode === 'pve' ? 'AI' : '黑方'}
+                      <Clock size={9} />
+                      {gameMode === 'online'
+                        ? (onlineRoom?.black?.nickname || '等待对手')
+                        : gameMode === 'eve' ? '白方 AI' : gameMode === 'pve' ? 'AI' : '黑方'}
                     </div>
-                    <div className={`font-mono font-black text-xl tabular-nums ${game.turn() === 'b' && !game.isGameOver() ? 'text-purple-400' : 'text-slate-500'}`}>
+                    <div className={`font-mono font-black text-xl tabular-nums ${game.turn() === 'b' && !game.isGameOver() && !onlineResult ? 'text-purple-400' : 'text-slate-500'}`}>
                       {fmt(clocks.b)}
                     </div>
                   </div>
                   <div className="text-slate-700 font-black">vs</div>
                   <div className="text-center">
                     <div className="text-[9px] text-slate-500 uppercase tracking-widest mb-1 flex items-center gap-1 justify-center">
-                      <Clock size={9} /> {gameMode === 'eve' ? '黑方 AI' : gameMode === 'pve' ? '你' : '白方'}
+                      <Clock size={9} />
+                      {gameMode === 'online'
+                        ? (onlineRoom?.white?.nickname || '—')
+                        : gameMode === 'eve' ? '黑方 AI' : gameMode === 'pve' ? '你' : '白方'}
                     </div>
-                    <div className={`font-mono font-black text-xl tabular-nums ${game.turn() === 'w' && !game.isGameOver() ? 'text-emerald-400' : 'text-slate-500'}`}>
+                    <div className={`font-mono font-black text-xl tabular-nums ${game.turn() === 'w' && !game.isGameOver() && !onlineResult ? 'text-emerald-400' : 'text-slate-500'}`}>
                       {fmt(clocks.w)}
                     </div>
                   </div>
-                  <div className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold border ${difficultyColor}`}>
-                    {difficultyLabel}
-                  </div>
+                  {gameMode !== 'online' && (
+                    <div className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold border ${difficultyColor}`}>
+                      {difficultyLabel}
+                    </div>
+                  )}
                 </div>
               </div>
               {thinkingAny && (
                 <div className="absolute bottom-0 left-0 h-0.5 bg-gradient-to-r from-purple-600 to-indigo-600 animate-progress-indefinite w-full" />
               )}
             </div>
+
+            {/* Opponent disconnected banner */}
+            {opponentDisconnected && (
+              <div className="p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-xl text-yellow-400 text-sm font-bold text-center animate-pulse">
+                对手已断线，等待重连（30秒）...
+              </div>
+            )}
 
             {/* Chess board */}
             <div className="relative bg-slate-800 p-2.5 rounded-2xl shadow-[0_32px_64px_-12px_rgba(0,0,0,0.8)] border border-slate-700/50">
@@ -682,11 +1003,8 @@ export default function App() {
                   else if (isLast) bg = isDark ? '!bg-indigo-500/30' : '!bg-indigo-300/40';
 
                   return (
-                    <div
-                      key={sq}
-                      onClick={() => onSquareClick(sq)}
-                      className={`relative flex items-center justify-center cursor-pointer transition-colors duration-150 aspect-square ${bg}`}
-                    >
+                    <div key={sq} onClick={() => onSquareClick(sq)}
+                      className={`relative flex items-center justify-center cursor-pointer transition-colors duration-150 aspect-square ${bg}`}>
                       {c === 0 && (
                         <span className={`absolute top-0.5 left-1 text-[9px] font-bold pointer-events-none z-10 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
                           {ROWS[r]}
@@ -697,15 +1015,10 @@ export default function App() {
                           {COLS[c]}
                         </span>
                       )}
-                      {isOption && !piece && (
-                        <div className="absolute z-20 w-[30%] h-[30%] rounded-full bg-emerald-400/50 pointer-events-none" />
-                      )}
-                      {isOption && piece && (
-                        <div className="absolute inset-0 z-20 rounded-sm ring-[4px] ring-inset ring-emerald-500/60 pointer-events-none" />
-                      )}
+                      {isOption && !piece && <div className="absolute z-20 w-[30%] h-[30%] rounded-full bg-emerald-400/50 pointer-events-none" />}
+                      {isOption && piece && <div className="absolute inset-0 z-20 rounded-sm ring-[4px] ring-inset ring-emerald-500/60 pointer-events-none" />}
                       {piece && (
-                        <span
-                          className="relative z-30 select-none leading-none transition-transform duration-150 hover:scale-110"
+                        <span className="relative z-30 select-none leading-none transition-transform duration-150 hover:scale-110"
                           style={{
                             fontSize: 'clamp(1.4rem, 4.5vw, 2.2rem)',
                             color: piece.color === 'w' ? '#f8fafc' : '#1e293b',
@@ -713,68 +1026,120 @@ export default function App() {
                               ? 'drop-shadow(0 1px 3px rgba(0,0,0,1)) drop-shadow(0 0 3px rgba(0,0,0,0.8))'
                               : 'drop-shadow(0 1px 2px rgba(255,255,255,0.5)) drop-shadow(0 0 2px rgba(255,255,255,0.3))',
                           }}
-                        >
-                          {PIECE_SYMBOLS[piece.type][piece.color as 'w' | 'b']}
-                        </span>
+                        >{PIECE_SYMBOLS[piece.type][piece.color as 'w' | 'b']}</span>
                       )}
                     </div>
                   );
                 })}
               </div>
 
+              {/* Waiting for opponent overlay */}
+              {gameMode === 'online' && onlineRoom?.status === 'waiting' && (
+                <div className="absolute inset-0 bg-black/75 backdrop-blur-sm flex flex-col items-center justify-center rounded-2xl z-50 gap-5">
+                  <div className="w-16 h-16 bg-indigo-600 rounded-full flex items-center justify-center animate-pulse">
+                    <Wifi size={32} className="text-white" />
+                  </div>
+                  <div className="text-center">
+                    <div className="font-black text-xl mb-1">等待对手加入</div>
+                    <div className="text-slate-400 text-sm">将房间号分享给对手</div>
+                  </div>
+                  <div className="flex items-center gap-3 bg-slate-900 border border-slate-700 px-6 py-3 rounded-2xl">
+                    <span className="font-mono font-black text-3xl tracking-[0.3em] text-indigo-400">{onlineRoom.roomId}</span>
+                    <button onClick={copyRoomId} className="p-2 hover:bg-slate-700 rounded-xl transition-colors">
+                      {copied ? <Check size={18} className="text-emerald-400" /> : <Copy size={18} className="text-slate-400" />}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Game over overlay */}
-              {game.isGameOver() && (
+              {(game.isGameOver() || onlineResult) && (
                 <div className="absolute inset-0 bg-black/80 backdrop-blur-xl flex flex-col items-center justify-center rounded-2xl z-50">
                   <div className="w-24 h-24 bg-indigo-600 rounded-full flex items-center justify-center mb-6 shadow-2xl shadow-indigo-500/40 animate-bounce">
                     <Trophy size={48} className="text-white" />
                   </div>
                   <h2 className="text-5xl font-black mb-3 tracking-tighter">棋局结束</h2>
                   <p className="text-xl text-indigo-400 mb-10 font-bold uppercase tracking-widest">
-                    {game.isCheckmate()
+                    {onlineResult
+                      ? (onlineResult.reason === 'resign' ? `${onlineResult.winner === 'white' ? '白方' : '黑方'}胜利（对手认输）`
+                        : onlineResult.reason === 'timeout' ? `${onlineResult.winner === 'white' ? '白方' : '黑方'}胜利（超时）`
+                        : onlineResult.reason === 'disconnect' ? `${onlineResult.winner === 'white' ? '白方' : '黑方'}胜利（对手断线）`
+                        : onlineResult.reason === 'checkmate' ? `${onlineResult.winner === 'white' ? '白方' : '黑方'}胜利（将死）`
+                        : '和局')
+                      : game.isCheckmate()
                       ? (game.turn() === 'w' ? '黑方胜利！将死！' : '白方胜利！将死！')
                       : game.isDraw() ? '和局' : '游戏结束'}
                   </p>
                   <div className="flex gap-4">
-                    <button onClick={resetGame} className="px-8 py-4 bg-white text-black hover:bg-indigo-500 hover:text-white rounded-2xl font-black shadow-2xl transition-all active:scale-95">
-                      再来一局
-                    </button>
-                    <button onClick={() => setView('home')} className="px-8 py-4 bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 rounded-2xl font-black transition-all active:scale-95">
-                      返回主页
-                    </button>
+                    {gameMode === 'online' ? (
+                      <button onClick={leaveOnlineGame}
+                        className="flex items-center gap-2 px-8 py-4 bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 rounded-2xl font-black transition-all active:scale-95">
+                        <LogOut size={18} /> 返回主页
+                      </button>
+                    ) : (
+                      <>
+                        <button onClick={resetGame} className="px-8 py-4 bg-white text-black hover:bg-indigo-500 hover:text-white rounded-2xl font-black shadow-2xl transition-all active:scale-95">
+                          再来一局
+                        </button>
+                        <button onClick={() => setView('home')} className="px-8 py-4 bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 rounded-2xl font-black transition-all active:scale-95">
+                          返回主页
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               )}
             </div>
 
-            {/* AI log console */}
-            <div className="bg-[#0c0c0c] border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-              <div className="flex items-center justify-between px-4 py-2 bg-slate-900/50 border-b border-slate-800">
-                <div className="flex items-center gap-2 text-[10px] font-bold text-slate-500 tracking-widest uppercase">
-                  <Terminal size={12} className="text-indigo-500" /> AI 推理过程
+            {/* AI log console — hidden in online mode */}
+            {gameMode !== 'online' && (
+              <div className="bg-[#0c0c0c] border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+                <div className="flex items-center justify-between px-4 py-2 bg-slate-900/50 border-b border-slate-800">
+                  <div className="flex items-center gap-2 text-[10px] font-bold text-slate-500 tracking-widest uppercase">
+                    <Terminal size={12} className="text-indigo-500" /> AI 推理过程
+                  </div>
+                  <div className="flex gap-1.5">
+                    <div className="w-2 h-2 rounded-full bg-red-500/40" />
+                    <div className="w-2 h-2 rounded-full bg-yellow-500/40" />
+                    <div className="w-2 h-2 rounded-full bg-green-500/40" />
+                  </div>
                 </div>
-                <div className="flex gap-1.5">
-                  <div className="w-2 h-2 rounded-full bg-red-500/40" />
-                  <div className="w-2 h-2 rounded-full bg-yellow-500/40" />
-                  <div className="w-2 h-2 rounded-full bg-green-500/40" />
+                <div ref={logRef} className="p-4 font-mono text-[12px] h-36 overflow-y-auto text-slate-400 space-y-0.5 custom-scrollbar">
+                  <div className="text-indigo-500/70">{'> 初始化模型接口...'}</div>
+                  {aiLogs.map((log, i) => (
+                    <div key={i} className={`leading-relaxed whitespace-pre-wrap break-all ${
+                      log.startsWith('[错误]') ? 'text-red-400'
+                      : log.startsWith('[决策]') || log.startsWith('[备用]') ? 'text-emerald-400'
+                      : log.startsWith('[响应]') ? 'text-purple-300'
+                      : log.startsWith('[网络]') ? 'text-yellow-400'
+                      : 'text-slate-400'
+                    }`}>{log}</div>
+                  ))}
                 </div>
               </div>
-              <div ref={logRef} className="p-4 font-mono text-[12px] h-36 overflow-y-auto text-slate-400 space-y-0.5 custom-scrollbar">
-                <div className="text-indigo-500/70">{'> 初始化模型接口...'}</div>
-                {aiLogs.map((log, i) => (
-                  <div key={i} className={`leading-relaxed whitespace-pre-wrap break-all ${
-                    log.startsWith('[错误]') ? 'text-red-400'
-                    : log.startsWith('[决策]') || log.startsWith('[备用]') ? 'text-emerald-400'
-                    : log.startsWith('[响应]') ? 'text-purple-300'
-                    : log.startsWith('[网络]') ? 'text-yellow-400'
-                    : 'text-slate-400'
-                  }`}>{log}</div>
-                ))}
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Right sidebar */}
           <div className="lg:col-span-4 flex flex-col gap-5">
+            {/* Online room info */}
+            {gameMode === 'online' && onlineRoom && (
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+                <div>
+                  <div className="text-[10px] text-slate-500 uppercase tracking-widest mb-1">房间号</div>
+                  <div className="font-mono font-black text-xl tracking-widest text-indigo-400">{onlineRoom.roomId}</div>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={copyRoomId} className="p-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl transition-colors">
+                    {copied ? <Check size={16} className="text-emerald-400" /> : <Copy size={16} className="text-slate-400" />}
+                  </button>
+                  <button onClick={leaveOnlineGame} className="p-2.5 bg-slate-800 hover:bg-red-900/30 hover:border-red-500/30 border border-slate-700 rounded-xl transition-colors">
+                    <LogOut size={16} className="text-slate-400 hover:text-red-400" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Move history */}
             <div className="bg-slate-900 border border-slate-800 rounded-3xl flex flex-col overflow-hidden shadow-2xl">
               <div className="p-4 border-b border-slate-800 flex justify-between items-center">
@@ -814,38 +1179,49 @@ export default function App() {
             </div>
 
             {/* Controls */}
-            <div className="grid grid-cols-2 gap-4">
+            {gameMode === 'online' ? (
               <button
-                onClick={() => {
-                  const steps = Math.min(gameMode === 'pvp' ? 1 : 2, fenHistory.length);
-                  if (steps === 0) return;
-                  const targetFen = fenHistory[fenHistory.length - steps];
-                  setGame(new Chess(targetFen));
-                  setFenHistory(h => h.slice(0, h.length - steps));
-                  setMoveHistory(h => h.slice(0, h.length - steps));
-                  setLastMove(null);
-                  setSelectedSquare(null);
-                  setOptionSquares([]);
-                }}
-                className="group flex flex-col items-center gap-2 p-4 bg-slate-900 border border-slate-800 rounded-2xl hover:bg-slate-800 hover:border-slate-700 transition-all active:scale-95"
+                onClick={handleResign}
+                disabled={!!(onlineRoom?.status !== 'playing' || onlineResult)}
+                className="w-full flex flex-col items-center gap-2 p-4 bg-slate-900 border border-slate-800 rounded-2xl hover:bg-red-900/10 hover:border-red-500/30 transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                <ChevronLeft size={22} className="text-slate-500 group-hover:text-indigo-500 transition-colors" />
-                <span className="text-xs font-black uppercase tracking-widest text-slate-500 group-hover:text-slate-200">悔棋</span>
+                <LogOut size={22} className="text-slate-500" />
+                <span className="text-xs font-black uppercase tracking-widest text-slate-500">认输</span>
               </button>
-              <button
-                onClick={resetGame}
-                className="group flex flex-col items-center gap-2 p-4 bg-slate-900 border border-slate-800 rounded-2xl hover:bg-red-900/10 hover:border-red-500/30 transition-all active:scale-95"
-              >
-                <RotateCcw size={22} className="text-slate-500 group-hover:text-red-500 transition-colors" />
-                <span className="text-xs font-black uppercase tracking-widest text-slate-500 group-hover:text-slate-200">重置</span>
-              </button>
-            </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4">
+                <button
+                  onClick={() => {
+                    const steps = Math.min(gameMode === 'pvp' ? 1 : 2, fenHistory.length);
+                    if (steps === 0) return;
+                    const targetFen = fenHistory[fenHistory.length - steps];
+                    setGame(new Chess(targetFen));
+                    setFenHistory(h => h.slice(0, h.length - steps));
+                    setMoveHistory(h => h.slice(0, h.length - steps));
+                    setLastMove(null);
+                    setSelectedSquare(null);
+                    setOptionSquares([]);
+                  }}
+                  className="group flex flex-col items-center gap-2 p-4 bg-slate-900 border border-slate-800 rounded-2xl hover:bg-slate-800 hover:border-slate-700 transition-all active:scale-95"
+                >
+                  <ChevronLeft size={22} className="text-slate-500 group-hover:text-indigo-500 transition-colors" />
+                  <span className="text-xs font-black uppercase tracking-widest text-slate-500 group-hover:text-slate-200">悔棋</span>
+                </button>
+                <button
+                  onClick={resetGame}
+                  className="group flex flex-col items-center gap-2 p-4 bg-slate-900 border border-slate-800 rounded-2xl hover:bg-red-900/10 hover:border-red-500/30 transition-all active:scale-95"
+                >
+                  <RotateCcw size={22} className="text-slate-500 group-hover:text-red-500 transition-colors" />
+                  <span className="text-xs font-black uppercase tracking-widest text-slate-500 group-hover:text-slate-200">重置</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
 
       {/* ══════════════════════════════════════════════
-          SETTINGS VIEW — inline JSX to preserve input focus
+          SETTINGS VIEW
       ══════════════════════════════════════════════ */}
       {view === 'settings' && (
         <div className="w-full max-w-2xl space-y-6">
@@ -854,46 +1230,32 @@ export default function App() {
               <h2 className="text-2xl font-black tracking-tight mb-1">AI 模型配置中心</h2>
               <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Connect your local inference engine</p>
             </div>
-
             <div className="p-8 space-y-10">
-              {/* Black AI (used in PVE and EVE) */}
               <ModelSelector
                 label={gameMode === 'eve' ? '⬛ 黑方 AI（自动对弈黑方）' : '⬛ AI 模型（黑方）'}
                 config={aiConfigB}
                 onChange={setAiConfigB}
               />
-
-              {/* White AI (only shown for EVE mode) */}
               {gameMode === 'eve' && (
                 <div className="border-t border-slate-800 pt-8">
-                  <ModelSelector
-                    label="⬜ 白方 AI（自动对弈白方）"
-                    config={aiConfigW}
-                    onChange={setAiConfigW}
-                  />
+                  <ModelSelector label="⬜ 白方 AI（自动对弈白方）" config={aiConfigW} onChange={setAiConfigW} />
                 </div>
               )}
-
               {gameMode !== 'eve' && (
                 <div className="p-4 bg-slate-800/30 border border-slate-800 rounded-2xl text-[12px] text-slate-500 leading-relaxed">
-                  <span className="text-amber-400 font-bold">提示：</span>
-                  切换到「AI 对战」模式后，可分别配置白方和黑方的模型。
+                  <span className="text-amber-400 font-bold">提示：</span>切换到「AI 对战」模式后，可分别配置白方和黑方的模型。
                 </div>
               )}
-
               <button
                 onClick={() => setView(view === 'settings' ? 'home' : 'game')}
                 className="w-full py-5 bg-white hover:bg-indigo-600 text-black hover:text-white rounded-[1.5rem] font-black text-xl shadow-2xl transition-all active:scale-[0.98] flex items-center justify-center gap-4 group"
               >
-                <Save size={22} className="group-hover:animate-bounce" />
-                保存并返回
+                <Save size={22} className="group-hover:animate-bounce" />保存并返回
               </button>
             </div>
-
             <div className="bg-indigo-600/5 p-6 text-[11px] text-slate-500 leading-relaxed italic border-t border-slate-800/50">
               <span className="text-indigo-400 font-black uppercase not-italic mr-2">Note:</span>
-              确保服务已开启 Server 模式，端点格式：
-              <span className="font-mono text-slate-400 not-italic"> http://host:port/v1</span>
+              确保服务已开启 Server 模式，端点格式：<span className="font-mono text-slate-400 not-italic"> http://host:port/v1</span>
             </div>
           </div>
         </div>

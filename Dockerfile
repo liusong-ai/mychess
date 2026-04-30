@@ -1,4 +1,4 @@
-# ── Stage 1: Build ──────────────────────────────────────────────────────────
+# ── Stage 1: Build frontend ──────────────────────────────────────────────────
 FROM node:22-alpine AS builder
 WORKDIR /app
 
@@ -6,12 +6,17 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
-RUN npm run build
+RUN npm run build         # → /app/dist
+RUN npm run build:server  # → /app/server/dist
 
-# ── Stage 2: Serve with Nginx ────────────────────────────────────────────────
-FROM nginx:stable-alpine
-COPY --from=builder /app/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# ── Stage 2: Runtime ─────────────────────────────────────────────────────────
+FROM node:22-alpine
+WORKDIR /app
 
-EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/server/dist ./server
+COPY package*.json ./
+RUN npm ci --omit=dev
+
+EXPOSE 3001
+CMD ["node", "server/index.js"]
