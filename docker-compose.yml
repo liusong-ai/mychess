@@ -1,0 +1,35 @@
+# Portainer Stack — mychess (Grandmaster AI)
+#
+# 使用前提：
+#   1. 在 Portainer → Registries 中添加 GitLab Registry 凭据
+#      URL: registry.arnas.fun
+#      用户名/密码: GitLab 账号或 Deploy Token
+#   2. 将 PORTAINER_WEBHOOK_URL 填写到 GitLab CI/CD Variables 中以启用自动部署
+#
+# 如使用 Traefik 反向代理，取消对应 labels 的注释并修改域名。
+
+services:
+  mychess:
+    image: registry.arnas.fun/lsproject/applications/mychess:latest
+    pull_policy: always
+    container_name: mychess
+    restart: unless-stopped
+
+    # ── 直接端口映射（不用 Traefik 时启用） ──────────────────────────────
+    ports:
+      - "3100:80"
+
+    networks:
+      - mychess_net
+
+    # ── Traefik 反向代理（使用 Traefik 时启用，同时注释掉上面 ports） ────
+    # labels:
+    #   - "traefik.enable=true"
+    #   - "traefik.http.routers.mychess.rule=Host(`chess.arnas.fun`)"
+    #   - "traefik.http.routers.mychess.entrypoints=websecure"
+    #   - "traefik.http.routers.mychess.tls.certresolver=letsencrypt"
+    #   - "traefik.http.services.mychess.loadbalancer.server.port=80"
+
+networks:
+  mychess_net:
+    driver: bridge
