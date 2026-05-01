@@ -586,14 +586,25 @@ export default function App() {
   const warmUpModel = useCallback(async (config: AiConfig, setStatus: React.Dispatch<React.SetStateAction<WarmupStatus>>) => {
     if (!config.model || !config.endpoint) return;
     setStatus('loading');
+    console.debug(`[Warmup] ⏳ Probing model "${config.model}" at ${config.endpoint}`);
+    const t0 = performance.now();
     try {
       const resp = await fetch(`${config.endpoint}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey || 'lmstudio'}` },
         body: JSON.stringify({ model: config.model, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }),
       });
-      setStatus(resp.ok ? 'ready' : 'error');
-    } catch {
+      const ms = (performance.now() - t0).toFixed(0);
+      if (resp.ok) {
+        console.info(`[Warmup] ✓ "${config.model}" ready in ${ms}ms`);
+        setStatus('ready');
+      } else {
+        console.warn(`[Warmup] ✗ "${config.model}" HTTP ${resp.status} after ${ms}ms`);
+        setStatus('error');
+      }
+    } catch (err) {
+      const ms = (performance.now() - t0).toFixed(0);
+      console.warn(`[Warmup] ✗ "${config.model}" failed after ${ms}ms`, err);
       setStatus('error');
     }
   }, []);
@@ -631,11 +642,14 @@ export default function App() {
     try {
       // ── Easy: LM is called but given weaker guidance and higher temperature
       if (!config.model) {
+        console.group(`🤖 AI [${sideLabel}] ${difficulty} · (no model — random)`);
         addLog(isZh ? '[提示] 未配置模型，使用随机走法' : '[Hint] No model configured — random move');
         await new Promise(r => setTimeout(r, 400 + Math.random() * 400));
         const mv = legalMoves[Math.floor(Math.random() * legalMoves.length)];
+        console.info(`[Move] ${mv.san} (random fallback — no model set)`);
         addLog(`${L.ai_log_decision} ${isZh ? '执行' : 'Play'}: ${mv.san}`);
         applyMove({ from: mv.from, to: mv.to, promotion: mv.promotion });
+        console.groupEnd();
         return;
       }
 
@@ -709,6 +723,21 @@ export default function App() {
           `Then select the strongest move. Return ONLY: {"move": "<SAN>"}`;
       }
 
+      const t0 = performance.now();
+      console.group(`🤖 AI [${sideLabel}] ${difficulty} · ${config.model}`);
+      console.debug('[Request]', {
+        url: `${config.endpoint}/chat/completions`,
+        model: config.model,
+        temperature,
+        max_tokens: maxTokens,
+        fen,
+        material,
+        legalMoves: legalMoves.length,
+        pgn: pgn || '(none)',
+        system: systemPrompt,
+        user: userPrompt,
+      });
+
       addLog(`[${isZh ? '模型' : 'Model'}] ${config.model}  temp=${temperature}`);
       addLog(`[FEN ] ${fen}`);
       if (pgn) addLog(`[PGN ] ${pgn.slice(0, 100)}${pgn.length > 100 ? '...' : ''}`);
@@ -734,12 +763,30 @@ export default function App() {
         }),
       });
 
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const elapsed = (performance.now() - t0).toFixed(0);
+      if (!resp.ok) {
+        console.warn(`[Response] HTTP ${resp.status} after ${elapsed}ms`);
+        throw new Error(`HTTP ${resp.status}`);
+      }
       const data = await resp.json();
       const msg = data?.choices?.[0]?.message ?? {};
+      const finishReason = data?.choices?.[0]?.finish_reason;
+      console.debug(`[Response] ${resp.status} in ${elapsed}ms`, {
+        finish_reason: finishReason,
+        content: msg.content,
+        reasoning_content: msg.reasoning_content,
+        usage: data?.usage,
+      });
+
       // Reasoning models (e.g. Gemma-4, QwQ) put output in reasoning_content when content is empty
       const content: string = (msg.content || msg.reasoning_content || '').trim();
-      if (!msg.content && msg.reasoning_content) addLog(isZh ? '[思维链] 检测到 reasoning 模型' : '[CoT] Reasoning model detected');
+      if (!msg.content && msg.reasoning_content) {
+        console.info('[CoT] Reasoning model — output read from reasoning_content');
+        addLog(isZh ? '[思维链] 检测到 reasoning 模型' : '[CoT] Reasoning model detected');
+      }
+      if (finishReason === 'length') {
+        console.warn(`[Response] finish_reason=length — max_tokens (${maxTokens}) may be too small`);
+      }
       addLog(`${L.ai_log_response} ${content.slice(0, 200)}${content.length > 200 ? '...' : ''}`);
 
       const cleaned = content.replace(/```json/g, '').replace(/```/g, '').trim();
@@ -753,6 +800,7 @@ export default function App() {
       const prevFen = cur.fen();
       const sanResult = cur.move(parsed.move);
       if (sanResult) {
+        console.info(`[Move] ${sanResult.san}`);
         addLog(`${L.ai_log_decision} ${isZh ? '执行走法' : 'Play'}: ${sanResult.san}`);
         setGame(new Chess(cur.fen()));
         setFenHistory(h => [...h, prevFen]);
@@ -763,18 +811,22 @@ export default function App() {
       } else {
         const coords = (parsed.move as string).match(/([a-h][1-8])/g);
         if (coords && coords.length >= 2) {
+          console.warn(`[Move] SAN "${parsed.move}" invalid — falling back to coords ${coords[0]}-${coords[1]}`);
           applyMove({ from: coords[0], to: coords[1], promotion: 'q' });
           addLog(`${L.ai_log_fallback} ${isZh ? '备用坐标' : 'Fallback coords'}: ${coords[0]}-${coords[1]}`);
         } else throw new Error(`${isZh ? '无效走法' : 'Invalid move'}: ${parsed.move}`);
       }
     } catch (e: any) {
+      console.error('[Error]', e);
       addLog(`${L.ai_log_error} ${e.message}`);
       if (legalMoves.length > 0) {
         const mv = legalMoves[Math.floor(Math.random() * legalMoves.length)];
+        console.warn(`[Fallback] random move: ${mv.san}`);
         applyMove({ from: mv.from, to: mv.to, promotion: mv.promotion });
         addLog(`${L.ai_log_fallback} ${isZh ? '随机走法' : 'Random move'}: ${mv.san}`);
       }
     } finally {
+      console.groupEnd();
       setIsAiThinking(prev => ({ ...prev, [side]: false }));
     }
   }, [difficulty, applyMove, addLog]);
