@@ -283,9 +283,11 @@ export default function App() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef(game);
+  const moveHistoryRef = useRef(moveHistory);
   const pieceDropdownRef = useRef<HTMLDivElement>(null);
   const langRef = useRef<Lang>(lang);
   useEffect(() => { gameRef.current = game; }, [game]);
+  useEffect(() => { moveHistoryRef.current = moveHistory; }, [moveHistory]);
   useEffect(() => { langRef.current = lang; }, [lang]);
 
   // ── Scroll effects ──────────────────────────────────────────────────────────
@@ -574,6 +576,22 @@ export default function App() {
   // ── AI turn logic ───────────────────────────────────────────────────────────
   const addLog = useCallback((msg: string) => setAiLogs(prev => [...prev, msg]), []);
 
+  // Returns material summary string from FEN
+  const getMaterial = (fen: string): string => {
+    const board = fen.split(' ')[0];
+    const c: Record<string, number> = { P:0,N:0,B:0,R:0,Q:0,p:0,n:0,b:0,r:0,q:0 };
+    for (const ch of board) if (ch in c) c[ch]++;
+    const wv = c.Q*9+c.R*5+c.B*3+c.N*3+c.P;
+    const bv = c.q*9+c.r*5+c.b*3+c.n*3+c.p;
+    const diff = wv - bv;
+    const adv = diff > 0 ? ` (+${diff} White)` : diff < 0 ? ` (+${Math.abs(diff)} Black)` : ' (equal)';
+    return `White: ${c.Q}Q ${c.R}R ${c.B}B ${c.N}N ${c.P}P | Black: ${c.q}Q ${c.r}R ${c.b}B ${c.n}N ${c.p}P${adv}`;
+  };
+
+  // Formats move history as PGN string
+  const toPgn = (history: string[]): string =>
+    history.reduce((pgn, mv, i) => pgn + (i % 2 === 0 ? `${Math.floor(i/2)+1}. ` : '') + mv + ' ', '').trim();
+
   const runAiMove = useCallback(async (side: 'w' | 'b', config: AiConfig) => {
     if (gameRef.current.isGameOver()) return;
     if (gameRef.current.turn() !== side) return;
@@ -585,37 +603,97 @@ export default function App() {
     const legalMoves = current.moves({ verbose: true }) as any[];
     const L = translations[langRef.current];
     const isZh = langRef.current === 'zh';
+    const sideLabel = side === 'w' ? 'White' : 'Black';
     addLog(`[${side === 'w' ? L.clock_white_ai : L.clock_black_ai}] ${isZh ? `检测到 ${legalMoves.length} 个合法走法` : `Found ${legalMoves.length} legal moves`}`);
 
     try {
-      if (difficulty === 'easy' || !config.model) {
-        if (!config.model) addLog(isZh ? '[提示] 未配置模型，使用随机走法' : '[Hint] No model configured — random move');
-        else addLog(isZh ? '[策略] 简单模式 — 随机走法' : '[Strategy] Easy mode — random move');
-        await new Promise(r => setTimeout(r, 500 + Math.random() * 500));
+      // ── Easy: LM is called but given weaker guidance and higher temperature
+      if (!config.model) {
+        addLog(isZh ? '[提示] 未配置模型，使用随机走法' : '[Hint] No model configured — random move');
+        await new Promise(r => setTimeout(r, 400 + Math.random() * 400));
         const mv = legalMoves[Math.floor(Math.random() * legalMoves.length)];
         addLog(`${L.ai_log_decision} ${isZh ? '执行' : 'Play'}: ${mv.san}`);
         applyMove({ from: mv.from, to: mv.to, promotion: mv.promotion });
         return;
       }
 
-      const temp = difficulty === 'hard' ? 0.1 : 0.5;
       const fen = current.fen();
-      const sanList = legalMoves.map(m => m.san).join(', ');
+      const sanList = legalMoves.map((m: any) => m.san).join(', ');
+      const pgn = toPgn(moveHistoryRef.current);
+      const material = getMaterial(fen);
 
-      addLog(`[${isZh ? '模型' : 'Model'}] ${config.model}`);
+      // ── Build prompts per difficulty ────────────────────────────────────────
+      let systemPrompt: string;
+      let userPrompt: string;
+      let temperature: number;
+      let maxTokens: number;
+
+      if (difficulty === 'easy') {
+        temperature = 1.0;
+        maxTokens = 32;
+        systemPrompt =
+          `You are a beginner chess player (around 800–1000 Elo). ` +
+          `You know the rules but you don't think far ahead. ` +
+          `You tend to make simple, straightforward moves without deep calculation. ` +
+          `Avoid complex sacrifices or multi-move tactics. Just pick a move that looks okay at a glance.`;
+        userPrompt =
+          `You are playing as ${sideLabel}.\n` +
+          `Position (FEN): ${fen}\n` +
+          `Your legal moves: ${sanList}\n\n` +
+          `Pick any reasonable-looking move. Return ONLY: {"move": "<SAN>"}`;
+
+      } else if (difficulty === 'medium') {
+        temperature = 0.5;
+        maxTokens = 64;
+        systemPrompt =
+          `You are a club-level chess player (around 1400–1600 Elo). Follow these principles:\n` +
+          `- DEVELOPMENT: Get your knights and bishops out early. Don't move the same piece twice in the opening.\n` +
+          `- CENTER: Control the center squares (e4, d4, e5, d5) with pawns and pieces.\n` +
+          `- KING SAFETY: Castle early. Don't leave your king in the center.\n` +
+          `- AVOID HANGING PIECES: Don't leave pieces where they can be captured for free.\n` +
+          `- SIMPLE TACTICS: Look for forks, pins, skewers, and free captures before choosing a move.\n` +
+          `- TRADES: Only trade pieces when it clearly benefits you.`;
+        userPrompt =
+          `You are playing as ${sideLabel}.\n` +
+          (pgn ? `Game so far (PGN): ${pgn}\n` : '') +
+          `Position (FEN): ${fen}\n` +
+          `Material: ${material}\n` +
+          `Your legal moves: ${sanList}\n\n` +
+          `Choose a principled move that follows good chess fundamentals. Return ONLY: {"move": "<SAN>"}`;
+
+      } else {
+        // hard
+        temperature = 0.1;
+        maxTokens = 256;
+        systemPrompt =
+          `You are a grandmaster-level chess engine. Use these principles:\n` +
+          `1. TACTICS FIRST: Always check for checks, captures, and threats. Forcing moves take priority.\n` +
+          `2. MATERIAL: Never sacrifice material without concrete compensation or a decisive attack.\n` +
+          `3. KING SAFETY: Keep your king safe. Actively hunt the opponent's exposed king.\n` +
+          `4. PIECE ACTIVITY: Place pieces on their most active squares. Rooks on open/semi-open files, bishops on long diagonals, knights in the center.\n` +
+          `5. PAWN STRUCTURE: Avoid isolated, doubled, or backward pawns. Create and advance passed pawns.\n` +
+          `6. INITIATIVE: Maintain threats that force your opponent to react rather than play their own plan.\n` +
+          `7. ENDGAME: Activate the king, centralise rooks, convert material advantages precisely.`;
+        userPrompt =
+          `You are playing as ${sideLabel}.\n` +
+          (pgn ? `Game history (PGN): ${pgn}\n` : '') +
+          `Position (FEN): ${fen}\n` +
+          `Material: ${material}\n` +
+          `Legal moves: ${sanList}\n\n` +
+          `Briefly analyse:\n` +
+          `- Immediate threats from both sides?\n` +
+          `- Tactical shots (checks, captures, forks, pins)?\n` +
+          `- Best strategic plan?\n\n` +
+          `Then select the strongest move. Return ONLY: {"move": "<SAN>"}`;
+      }
+
+      addLog(`[${isZh ? '模型' : 'Model'}] ${config.model}  temp=${temperature}`);
       addLog(`[FEN ] ${fen}`);
-      addLog(`[${isZh ? '参数' : 'Params'}] temperature=${temp}  ${isZh ? `难度=${difficulty === 'medium' ? '中等' : '困难'}` : `difficulty=${difficulty}`}`);
-      addLog(`[${isZh ? '走法' : 'Moves'}] ${legalMoves.length} ${isZh ? `个候选: ${sanList.slice(0, 80)}` : `candidates: ${sanList.slice(0, 80)}`}${sanList.length > 80 ? '...' : ''}`);
+      if (pgn) addLog(`[PGN ] ${pgn.slice(0, 100)}${pgn.length > 100 ? '...' : ''}`);
+      addLog(`[${isZh ? '物质' : 'Material'}] ${material}`);
+      addLog(`[${isZh ? '走法' : 'Moves'}] ${legalMoves.length} ${isZh ? '个候选' : 'candidates'}: ${sanList.slice(0, 80)}${sanList.length > 80 ? '...' : ''}`);
+      addLog(`${L.ai_log_network} ${isZh ? '发送请求...' : 'Sending request...'}`);
 
-      const sideLabel = side === 'w' ? 'White' : 'Black';
-      const systemPrompt = difficulty === 'hard'
-        ? `You are a grandmaster chess engine. Choose the single BEST move for ${sideLabel}. Return ONLY valid JSON.`
-        : `You are a chess player. Choose a reasonable move for ${sideLabel}. Return ONLY valid JSON.`;
-      const userPrompt =
-        `It is ${sideLabel} to move.\nFEN: ${fen}\nLegal moves (SAN): ${sanList}\n\n` +
-        `Return ONLY: {"move": "<SAN move>"}`;
-
-      addLog(`${L.ai_log_network} ${isZh ? '发送请求到本地模型...' : 'Sending request to local model...'}`);
       const url = `${config.endpoint}/chat/completions`;
       const resp = await fetch(url, {
         method: 'POST',
@@ -625,8 +703,8 @@ export default function App() {
         },
         body: JSON.stringify({
           model: config.model,
-          temperature: temp,
-          max_tokens: 64,
+          temperature,
+          max_tokens: maxTokens,
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userPrompt },
