@@ -21,6 +21,7 @@ export class RoomManager {
       status: 'waiting',
       white: creator,
       black: null,
+      spectators: [],
       fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
       history: [],
       lastMove: null,
@@ -57,6 +58,7 @@ export class RoomManager {
         hasPassword: !!r.password,
         status: r.status,
         playerCount: (r.white ? 1 : 0) + (r.black ? 1 : 0),
+        spectatorCount: r.spectators.length,
       }))
       .sort((a, b) => b.playerCount - a.playerCount);
   }
@@ -64,6 +66,12 @@ export class RoomManager {
   findBySocket(socketId: string): Room | undefined {
     for (const room of this.rooms.values()) {
       if (room.white?.socketId === socketId || room.black?.socketId === socketId) return room;
+    }
+  }
+
+  findBySpectator(socketId: string): Room | undefined {
+    for (const room of this.rooms.values()) {
+      if (room.spectators.includes(socketId)) return room;
     }
   }
 

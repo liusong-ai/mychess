@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.2.1 — 2026-05-01
+
+### Bug Fixes
+- **观战崩溃修复**：`watch_room` 事件向客户端发送房间数据时，`clockInterval`（`NodeJS.Timeout`）包含循环引用导致 `JSON.stringify` 抛出异常、服务端进程崩溃并重启，所有在线对局因此中断。新增 `toClientRoom()` 工具函数，仅序列化客户端所需字段，`room_joined`、`game_started`、`room_rejoined`、`watch_joined` 均改用此函数。
+- **玩家离开不结束比赛**：棋手点击「返回主页」时仅断开 socket，服务端 30 秒重连计时器到期前对局状态保持 `playing`，另一方无法继续。新增 `leave_room` 事件：客户端主动离开时先发送该事件，服务端立即将房间置为 `finished` 并广播 `game_over`；非主动断线（网络中断）仍保留 30 秒重连窗口。
+
+## v1.2.0 — 2026-05-01
+
+### Features
+- **观战功能**：房间人满后大厅列表显示「观战」按钮（绿色），点击进入只读棋盘。服务端新增 `watch_room` Socket 事件，加入房间 Socket.io 频道后自动接收所有走法、时钟、游戏结束广播。观战者断线自动从列表移除，不触发重连倒计时。
+- **实时观众数**：服务端广播 `spectator_count` 事件，大厅列表显示当前在线观众数，游戏状态栏显示「观战中」标记及人数徽章，右侧控制区观战时替换为观众数展示面板。
+
+### Improvements
+- **代码拆分重构**：将 1900 行的 `App.tsx` 拆分为 `src/types.ts`、`src/hooks/useGameSession.ts`、`src/hooks/useAi.ts`、`src/components/ModelSelector.tsx`，`App.tsx` 缩减至 ~790 行。
+- **AI 日志精简**：游戏内日志面板移除 FEN、PGN、物质平衡、候选走法等技术细节，仅保留「AI 正在思考」、决策走法、错误/备用提示；详细诊断信息保留在浏览器控制台。
+- **日志前缀优化**：`[网络] 发送请求` 改为 `[思考] AI 正在思考`，更贴近玩家视角。
+- **浏览器控制台诊断**：每次 AI 走法均输出 `console.group`，包含完整请求参数、响应状态、耗时、finish_reason、token 用量；模型预热输出独立日志组。
+
 ## v1.1.0 — 2026-04-30
 
 ### Features

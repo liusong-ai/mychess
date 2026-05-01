@@ -136,6 +136,12 @@ const zh = {
   select_model_placeholder: '选择模型...',
   click_refresh_placeholder: '点击「刷新」或手动输入模型名',
 
+  // Spectator
+  watch_btn: '观战',
+  spectating: '观战中',
+  spectator_count: '观众',
+  watch_only_playing: '对局尚未开始，无法观战',
+
   // Board theme names
   board_classic: '经典绿',
   board_walnut: '胡桃木',
@@ -273,6 +279,11 @@ const en: { [K in keyof typeof zh]: string } = {
   manual_model_placeholder: 'Type model name manually',
   select_model_placeholder: 'Select model...',
   click_refresh_placeholder: 'Click Refresh or type model name',
+
+  watch_btn: 'Watch',
+  spectating: 'Spectating',
+  spectator_count: 'Spectators',
+  watch_only_playing: 'Game has not started yet',
 
   board_classic: 'Classic Green',
   board_walnut: 'Walnut',

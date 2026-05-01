@@ -76,7 +76,7 @@ export default function App() {
   };
 
   // ── Derived display values ─────────────────────────────────────────────────
-  const { game, gameMode, view, boardTheme, boardThemeId, pieceThemeId } = session;
+  const { game, gameMode, view, boardTheme, boardThemeId, pieceThemeId, isSpectating, spectatorCount } = session;
   const { isAiThinking, aiLogs, difficulty, aiConfigB, aiConfigW, warmupB, warmupW } = ai;
 
   const boardFlipped = gameMode === 'online' && session.myColor === 'b';
@@ -263,19 +263,38 @@ export default function App() {
                       <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-2">
                         <span className="font-mono">{r.roomId}</span>
                         {r.hasPassword && <span className="flex items-center gap-1"><Lock size={10} /> {t('needs_password')}</span>}
+                        {r.status === 'playing' && r.spectatorCount > 0 && (
+                          <span className="flex items-center gap-1 text-slate-600">
+                            <Wifi size={9} /> {r.spectatorCount}
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <button
-                      onClick={() => {
-                        if (r.hasPassword) {
-                          const pwd = prompt(t('enter_password_prompt')) || '';
-                          session.handleJoinRoom(r.roomId, pwd);
-                        } else {
-                          session.handleJoinRoom(r.roomId);
-                        }
-                      }}
-                      className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-black text-sm transition-all active:scale-95"
-                    >{t('join_btn')}</button>
+                    {r.status === 'waiting' ? (
+                      <button
+                        onClick={() => {
+                          if (r.hasPassword) {
+                            const pwd = prompt(t('enter_password_prompt')) || '';
+                            session.handleJoinRoom(r.roomId, pwd);
+                          } else {
+                            session.handleJoinRoom(r.roomId);
+                          }
+                        }}
+                        className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-black text-sm transition-all active:scale-95"
+                      >{t('join_btn')}</button>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          if (r.hasPassword) {
+                            const pwd = prompt(t('enter_password_prompt')) || '';
+                            session.watchRoom(r.roomId, pwd);
+                          } else {
+                            session.watchRoom(r.roomId);
+                          }
+                        }}
+                        className="px-5 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl font-black text-sm transition-all active:scale-95"
+                      >{t('watch_btn')}</button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -355,10 +374,17 @@ export default function App() {
                     {gameMode === 'online' ? <Wifi size={22} /> : <Cpu size={22} />}
                   </div>
                   <div>
-                    <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-0.5">{gameModeLabel}</div>
+                    <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-0.5">
+                      {gameModeLabel}
+                      {isSpectating && (
+                        <span className="ml-2 text-emerald-400 normal-case tracking-normal">· {t('spectating')}</span>
+                      )}
+                    </div>
                     <div className="font-black text-slate-200 text-base leading-none">
                       {gameMode === 'online'
-                        ? (session.onlineRoom?.status === 'waiting' ? t('status_waiting') : isMyTurn ? t('status_your_turn') : t('status_opponent_thinking'))
+                        ? isSpectating
+                          ? (game.turn() === 'w' ? t('status_white_move') : t('status_black_move'))
+                          : (session.onlineRoom?.status === 'waiting' ? t('status_waiting') : isMyTurn ? t('status_your_turn') : t('status_opponent_thinking'))
                         : gameMode === 'pvp'
                         ? (game.turn() === 'w' ? t('status_white_move') : t('status_black_move'))
                         : gameMode === 'pve'
@@ -368,9 +394,14 @@ export default function App() {
                   </div>
                 </div>
                 <div className="flex items-center gap-5">
-                  {gameMode === 'online' && session.onlineRoom && (
+                  {gameMode === 'online' && session.onlineRoom && !isSpectating && (
                     <div className="text-xs text-slate-500 font-mono hidden sm:block">
                       {session.myColor === 'w' ? t('side_white') : t('side_black')}
+                    </div>
+                  )}
+                  {isSpectating && spectatorCount > 0 && (
+                    <div className="text-xs text-emerald-600 font-mono hidden sm:block">
+                      👁 {spectatorCount}
                     </div>
                   )}
                   <div className="text-center">
@@ -692,7 +723,17 @@ export default function App() {
             </div>
 
             {/* Controls */}
-            {gameMode === 'online' ? (
+            {isSpectating ? (
+              <div className="w-full flex flex-col items-center gap-2 p-4 bg-slate-900 border border-slate-800 rounded-2xl text-center">
+                <Wifi size={22} className="text-emerald-500" />
+                <span className="text-xs font-black uppercase tracking-widest text-emerald-500">{t('spectating')}</span>
+                {spectatorCount > 0 && (
+                  <span className="text-[11px] text-slate-500">
+                    👁 {spectatorCount} {t('spectator_count')}
+                  </span>
+                )}
+              </div>
+            ) : gameMode === 'online' ? (
               <button onClick={session.handleResign}
                 disabled={!!(session.onlineRoom?.status !== 'playing' || session.onlineResult)}
                 className="w-full flex flex-col items-center gap-2 p-4 bg-slate-900 border border-slate-800 rounded-2xl hover:bg-red-900/10 hover:border-red-500/30 transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">

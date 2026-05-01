@@ -21,6 +21,7 @@ export interface OnlineRoom {
   history: string[];
   lastMove: { from: string; to: string } | null;
   clocks: { w: number; b: number };
+  spectatorCount?: number;
 }
 
 export interface RoomSummary {
@@ -29,6 +30,7 @@ export interface RoomSummary {
   hasPassword: boolean;
   status: 'waiting' | 'playing' | 'finished';
   playerCount: number;
+  spectatorCount: number;
 }
 
 export const DEFAULT_CONFIG: AiConfig = {

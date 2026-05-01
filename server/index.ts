@@ -14,6 +14,22 @@ const manager = new RoomManager();
 const PORT = process.env.PORT || 3001;
 const distPath = path.join(process.cwd(), 'dist');
 
+// Return only the fields the client OnlineRoom interface expects — never include
+// clockInterval (NodeJS.Timeout has circular refs that break JSON.stringify)
+function toClientRoom(room: NonNullable<ReturnType<typeof manager.get>>) {
+  return {
+    roomId: room.roomId,
+    name: room.name,
+    status: room.status,
+    white: room.white ? { nickname: room.white.nickname } : null,
+    black: room.black ? { nickname: room.black.nickname } : null,
+    fen: room.fen,
+    history: room.history,
+    lastMove: room.lastMove,
+    clocks: room.clocks,
+  };
+}
+
 app.use(express.static(distPath));
 app.get(/.*/, (_req, res) => {
   res.sendFile(path.join(distPath, 'index.html'));
@@ -29,7 +45,7 @@ io.on('connection', (socket) => {
     const player = { socketId: socket.id, nickname, token };
     const room = manager.create(name.trim() || `${nickname} 的房间`, password, isPublic, player);
     socket.join(room.roomId);
-    socket.emit('room_joined', { room, color: 'w', token });
+    socket.emit('room_joined', { room: toClientRoom(room), color: 'w', token });
   });
 
   // ── Get public rooms ───────────────────────────────────────────────────────
@@ -52,9 +68,22 @@ io.on('connection', (socket) => {
     room.status = 'playing';
     socket.join(room.roomId);
 
-    socket.emit('room_joined', { room, color: 'b', token });
-    io.to(room.roomId).emit('game_started', { room });
+    socket.emit('room_joined', { room: toClientRoom(room), color: 'b', token });
+    io.to(room.roomId).emit('game_started', { room: toClientRoom(room) });
     startClock(room);
+  });
+
+  // ── Watch room ─────────────────────────────────────────────────────────────
+  socket.on('watch_room', ({ roomId, password = '' }: { roomId: string; password?: string }) => {
+    const room = manager.get(roomId.toUpperCase().trim());
+    if (!room) return socket.emit('error', { message: '房间不存在，请检查房间号' });
+    if (room.status === 'waiting') return socket.emit('error', { message: '对局尚未开始，无法观战' });
+    if (room.password && room.password !== password) return socket.emit('error', { message: '密码错误' });
+
+    room.spectators.push(socket.id);
+    socket.join(room.roomId);
+    socket.emit('watch_joined', { room: toClientRoom(room), spectatorCount: room.spectators.length });
+    io.to(room.roomId).emit('spectator_count', { count: room.spectators.length });
   });
 
   // ── Reconnect ──────────────────────────────────────────────────────────────
@@ -66,7 +95,7 @@ io.on('connection', (socket) => {
     const player = color === 'w' ? room.white! : room.black!;
     player.socketId = socket.id;
     socket.join(room.roomId);
-    socket.emit('room_rejoined', { room, color, token });
+    socket.emit('room_rejoined', { room: toClientRoom(room), color, token });
     socket.to(room.roomId).emit('player_reconnected', { color });
   });
 
@@ -123,8 +152,35 @@ io.on('connection', (socket) => {
     });
   });
 
+  // ── Leave room (intentional, ends game immediately) ────────────────────────
+  socket.on('leave_room', () => {
+    const room = manager.findBySocket(socket.id);
+    if (!room) return;
+    if (room.status === 'waiting') {
+      manager.delete(room.roomId);
+      return;
+    }
+    if (room.status === 'playing') {
+      room.status = 'finished';
+      if (room.clockInterval) clearInterval(room.clockInterval);
+      const isWhite = room.white?.socketId === socket.id;
+      io.to(room.roomId).emit('game_over', {
+        reason: 'disconnect',
+        winner: isWhite ? 'black' : 'white',
+      });
+    }
+  });
+
   // ── Disconnect ─────────────────────────────────────────────────────────────
   socket.on('disconnect', () => {
+    // Handle spectator disconnect
+    const spectatorRoom = manager.findBySpectator(socket.id);
+    if (spectatorRoom) {
+      spectatorRoom.spectators = spectatorRoom.spectators.filter(id => id !== socket.id);
+      io.to(spectatorRoom.roomId).emit('spectator_count', { count: spectatorRoom.spectators.length });
+      return;
+    }
+
     const room = manager.findBySocket(socket.id);
     if (!room) return;
 

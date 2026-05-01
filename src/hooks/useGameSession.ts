@@ -28,6 +28,8 @@ export function useGameSession(langRef: React.MutableRefObject<Lang>) {
   const [nickname, setNickname] = useState(() => localStorage.getItem('chess_nickname') || '');
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoom | null>(null);
   const [myColor, setMyColor] = useState<'w' | 'b' | null>(null);
+  const [isSpectating, setIsSpectating] = useState(false);
+  const [spectatorCount, setSpectatorCount] = useState(0);
   const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([]);
   const [onlineError, setOnlineError] = useState('');
   const [onlineResult, setOnlineResult] = useState<{ reason: string; winner: string | null } | null>(null);
@@ -128,6 +130,27 @@ export function useGameSession(langRef: React.MutableRefObject<Lang>) {
     socket.on('player_disconnected', () => setOpponentDisconnected(true));
     socket.on('player_reconnected', () => setOpponentDisconnected(false));
 
+    socket.on('watch_joined', ({ room, spectatorCount: count }: { room: OnlineRoom; spectatorCount: number }) => {
+      setOnlineRoom({ ...room, spectatorCount: count });
+      setMyColor(null);
+      setIsSpectating(true);
+      setSpectatorCount(count);
+      setGame(new Chess(room.fen));
+      setMoveHistory(room.history);
+      setClocks(room.clocks);
+      setLastMove(room.lastMove);
+      setOnlineError('');
+      setOnlineResult(null);
+      setOpponentDisconnected(false);
+      setGameMode('online');
+      setView('game');
+    });
+
+    socket.on('spectator_count', ({ count }: { count: number }) => {
+      setSpectatorCount(count);
+      setOnlineRoom(prev => prev ? { ...prev, spectatorCount: count } : prev);
+    });
+
     socket.on('rooms_list', ({ rooms }: { rooms: RoomSummary[] }) => {
       setPublicRooms(rooms);
     });
@@ -141,6 +164,7 @@ export function useGameSession(langRef: React.MutableRefObject<Lang>) {
       socket.off('room_joined'); socket.off('room_rejoined'); socket.off('game_started');
       socket.off('move_made'); socket.off('clock_tick'); socket.off('game_over');
       socket.off('player_disconnected'); socket.off('player_reconnected');
+      socket.off('watch_joined'); socket.off('spectator_count');
       socket.off('rooms_list'); socket.off('error');
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -347,10 +371,23 @@ export function useGameSession(langRef: React.MutableRefObject<Lang>) {
 
   const handleResign = () => socket.emit('resign');
 
+  const watchRoom = (roomId: string, password = '') => {
+    if (!socket.connected) {
+      setOnlineError(translations[langRef.current!].connecting_retry);
+      socket.connect();
+      return;
+    }
+    setOnlineError('');
+    socket.emit('watch_room', { roomId, password });
+  };
+
   const leaveOnlineGame = () => {
+    if (!isSpectating) socket.emit('leave_room');
     socket.disconnect();
     setOnlineRoom(null);
     setMyColor(null);
+    setIsSpectating(false);
+    setSpectatorCount(0);
     setOnlineResult(null);
     setOpponentDisconnected(false);
     setView('home');
@@ -387,7 +424,7 @@ export function useGameSession(langRef: React.MutableRefObject<Lang>) {
     // Theme
     boardThemeId, pieceThemeId, boardTheme, changeBoardTheme, changePieceTheme,
     // Online state
-    nickname, onlineRoom, myColor, publicRooms, onlineError, onlineResult,
+    nickname, onlineRoom, myColor, isSpectating, spectatorCount, publicRooms, onlineError, onlineResult,
     lobbyTab, setLobbyTab, createForm, setCreateForm,
     joinRoomId, setJoinRoomId, joinPassword, setJoinPassword,
     copied, opponentDisconnected,
@@ -397,6 +434,6 @@ export function useGameSession(langRef: React.MutableRefObject<Lang>) {
     canMovePieceFrom,
     startGame, resetGame, undoMove,
     requestPublicRooms, goOnlineLobby, saveNickname,
-    handleCreateRoom, handleJoinRoom, handleResign, leaveOnlineGame, copyRoomId,
+    handleCreateRoom, handleJoinRoom, handleResign, watchRoom, leaveOnlineGame, copyRoomId,
   };
 }

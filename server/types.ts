@@ -12,6 +12,7 @@ export interface Room {
   status: 'waiting' | 'playing' | 'finished';
   white: Player | null;
   black: Player | null;
+  spectators: string[]; // socket IDs
   fen: string;
   history: string[];
   lastMove: { from: string; to: string } | null;
@@ -26,4 +27,5 @@ export interface RoomSummary {
   hasPassword: boolean;
   status: Room['status'];
   playerCount: number;
+  spectatorCount: number;
 }
