@@ -922,43 +922,45 @@ export default function App() {
 
       {/* ── Global header ── */}
       <div className="w-full max-w-6xl flex justify-between items-center mb-10">
-        <div className="flex items-center gap-5 group cursor-pointer" onClick={() => {
+        <div className="flex items-center gap-3 sm:gap-5 group cursor-pointer" onClick={() => {
           if (gameMode === 'online') leaveOnlineGame(); else setView('home');
         }}>
-          <div className="p-4 bg-gradient-to-br from-indigo-600 to-purple-600 rounded-[1.5rem] shadow-2xl shadow-indigo-500/30 group-hover:scale-110 transition-transform duration-500">
-            <Trophy size={32} className="text-white" />
+          <div className="p-3 sm:p-4 bg-gradient-to-br from-indigo-600 to-purple-600 rounded-[1.25rem] sm:rounded-[1.5rem] shadow-2xl shadow-indigo-500/30 group-hover:scale-110 transition-transform duration-500">
+            <Trophy size={24} className="sm:hidden text-white" />
+            <Trophy size={32} className="hidden sm:block text-white" />
           </div>
           <div>
-            <h1 className="text-3xl font-black tracking-tighter leading-none mb-1">
+            <h1 className="text-xl sm:text-3xl font-black tracking-tighter leading-none mb-1">
               GRANDMASTER <span className="text-indigo-500">AI</span>
             </h1>
-            <div className="flex items-center gap-2">
+            <div className="hidden sm:flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
               <p className="text-[10px] font-black text-slate-500 tracking-[0.3em] uppercase">Ready for Checkmate</p>
             </div>
           </div>
         </div>
-        <div className="flex gap-3">
+        <div className="flex gap-2 sm:gap-3">
           {view !== 'home' && (
             <button
               onClick={() => { if (gameMode === 'online') leaveOnlineGame(); else setView('home'); }}
-              className="flex items-center gap-2 px-5 py-3 bg-slate-900 border border-slate-800 rounded-2xl hover:border-slate-700 transition-all text-slate-400 font-bold text-sm"
+              className="flex items-center gap-2 px-3 sm:px-5 py-3 bg-slate-900 border border-slate-800 rounded-2xl hover:border-slate-700 transition-all text-slate-400 font-bold text-sm"
             >
-              <ArrowLeft size={16} /> {t('nav_home')}
+              <ArrowLeft size={16} />
+              <span className="hidden sm:inline">{t('nav_home')}</span>
             </button>
           )}
           {gameMode !== 'online' && (
             <button
               onClick={() => setView('settings')}
-              className="flex items-center gap-3 px-6 py-3 bg-slate-900 border border-slate-800 rounded-2xl hover:border-indigo-500/50 hover:bg-slate-800 transition-all text-white font-black text-sm shadow-2xl group"
+              className="flex items-center gap-2 sm:gap-3 px-3 sm:px-6 py-3 bg-slate-900 border border-slate-800 rounded-2xl hover:border-indigo-500/50 hover:bg-slate-800 transition-all text-white font-black text-sm shadow-2xl group"
             >
               <Settings size={18} className="text-indigo-500 group-hover:rotate-90 transition-transform duration-500" />
-              {t('nav_settings')}
+              <span className="hidden sm:inline">{t('nav_settings')}</span>
             </button>
           )}
           <button
             onClick={toggleLang}
-            className="px-4 py-3 bg-slate-900 border border-slate-800 rounded-2xl hover:border-slate-700 transition-all text-slate-400 hover:text-white font-black text-xs tracking-widest"
+            className="px-3 sm:px-4 py-3 bg-slate-900 border border-slate-800 rounded-2xl hover:border-slate-700 transition-all text-slate-400 hover:text-white font-black text-xs tracking-widest"
           >{lang === 'zh' ? 'EN' : '中'}</button>
         </div>
       </div>
