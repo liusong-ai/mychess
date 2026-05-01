@@ -15,6 +15,7 @@ type View = 'home' | 'game' | 'settings' | 'online_lobby';
 type GameMode = 'pvp' | 'pve' | 'eve' | 'online';
 type Difficulty = 'easy' | 'medium' | 'hard';
 type LobbyTab = 'list' | 'create' | 'join';
+type WarmupStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 interface AiConfig {
   endpoint: string;
@@ -244,6 +245,8 @@ export default function App() {
   const [difficulty, setDifficulty] = useState<Difficulty>('medium');
   const [aiConfigB, setAiConfigB] = useState<AiConfig>({ ...DEFAULT_CONFIG });
   const [aiConfigW, setAiConfigW] = useState<AiConfig>({ ...DEFAULT_CONFIG });
+  const [warmupB, setWarmupB] = useState<WarmupStatus>('idle');
+  const [warmupW, setWarmupW] = useState<WarmupStatus>('idle');
 
   // Model list — separate state per AI side to avoid EVE mode cross-contamination
   const [modelsB, setModelsB] = useState<ModelInfo[]>([]);
@@ -298,6 +301,10 @@ export default function App() {
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [aiLogs]);
+
+  // Reset warmup badge when user changes the model or endpoint
+  useEffect(() => { setWarmupB('idle'); }, [aiConfigB.model, aiConfigB.endpoint]);
+  useEffect(() => { setWarmupW('idle'); }, [aiConfigW.model, aiConfigW.endpoint]);
 
   // ── Close piece dropdown on outside click ──────────────────────────────────
   useEffect(() => {
@@ -576,6 +583,21 @@ export default function App() {
   // ── AI turn logic ───────────────────────────────────────────────────────────
   const addLog = useCallback((msg: string) => setAiLogs(prev => [...prev, msg]), []);
 
+  const warmUpModel = useCallback(async (config: AiConfig, setStatus: React.Dispatch<React.SetStateAction<WarmupStatus>>) => {
+    if (!config.model || !config.endpoint) return;
+    setStatus('loading');
+    try {
+      const resp = await fetch(`${config.endpoint}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey || 'lmstudio'}` },
+        body: JSON.stringify({ model: config.model, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }),
+      });
+      setStatus(resp.ok ? 'ready' : 'error');
+    } catch {
+      setStatus('error');
+    }
+  }, []);
+
   // Returns material summary string from FEN
   const getMaterial = (fen: string): string => {
     const board = fen.split(' ')[0];
@@ -630,7 +652,7 @@ export default function App() {
 
       if (difficulty === 'easy') {
         temperature = 1.0;
-        maxTokens = 32;
+        maxTokens = 64;
         systemPrompt =
           `You are a beginner chess player (around 800–1000 Elo). ` +
           `You know the rules but you don't think far ahead. ` +
@@ -644,7 +666,7 @@ export default function App() {
 
       } else if (difficulty === 'medium') {
         temperature = 0.5;
-        maxTokens = 64;
+        maxTokens = 1024;
         systemPrompt =
           `You are a club-level chess player (around 1400–1600 Elo). Follow these principles:\n` +
           `- DEVELOPMENT: Get your knights and bishops out early. Don't move the same piece twice in the opening.\n` +
@@ -664,7 +686,7 @@ export default function App() {
       } else {
         // hard
         temperature = 0.1;
-        maxTokens = 256;
+        maxTokens = 4096;
         systemPrompt =
           `You are a grandmaster-level chess engine. Use these principles:\n` +
           `1. TACTICS FIRST: Always check for checks, captures, and threats. Forcing moves take priority.\n` +
@@ -714,8 +736,11 @@ export default function App() {
 
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
-      const content: string = data?.choices?.[0]?.message?.content ?? '';
-      addLog(`${L.ai_log_response} ${content.trim()}`);
+      const msg = data?.choices?.[0]?.message ?? {};
+      // Reasoning models (e.g. Gemma-4, QwQ) put output in reasoning_content when content is empty
+      const content: string = (msg.content || msg.reasoning_content || '').trim();
+      if (!msg.content && msg.reasoning_content) addLog(isZh ? '[思维链] 检测到 reasoning 模型' : '[CoT] Reasoning model detected');
+      addLog(`${L.ai_log_response} ${content.slice(0, 200)}${content.length > 200 ? '...' : ''}`);
 
       const cleaned = content.replace(/```json/g, '').replace(/```/g, '').trim();
       let parsed: any = null;
@@ -906,7 +931,7 @@ export default function App() {
 
   // ── Model selector ──────────────────────────────────────────────────────────
   const ModelSelector = ({
-    label, config, onChange, models, modelsError, loadingModels, onRefresh,
+    label, config, onChange, models, modelsError, loadingModels, onRefresh, warmupStatus,
   }: {
     label: string;
     config: AiConfig;
@@ -915,10 +940,26 @@ export default function App() {
     modelsError: string | null;
     loadingModels: boolean;
     onRefresh: () => void;
+    warmupStatus: WarmupStatus;
   }) => (
     <div className="space-y-6">
-      <div className="text-sm font-black text-slate-300 uppercase tracking-widest border-b border-slate-800 pb-3">
-        {label}
+      <div className="text-sm font-black text-slate-300 uppercase tracking-widest border-b border-slate-800 pb-3 flex items-center justify-between">
+        <span>{label}</span>
+        {warmupStatus === 'loading' && (
+          <span className="text-[11px] font-bold text-yellow-400 animate-pulse normal-case tracking-normal">
+            ⏳ {lang === 'zh' ? '模型加载中...' : 'Loading model...'}
+          </span>
+        )}
+        {warmupStatus === 'ready' && (
+          <span className="text-[11px] font-bold text-emerald-400 normal-case tracking-normal">
+            ✓ {lang === 'zh' ? '模型就绪' : 'Model ready'}
+          </span>
+        )}
+        {warmupStatus === 'error' && (
+          <span className="text-[11px] font-bold text-red-400 normal-case tracking-normal">
+            ✗ {lang === 'zh' ? '连接失败' : 'Connection failed'}
+          </span>
+        )}
       </div>
       <div className="space-y-3">
         <label className="text-[11px] font-black text-slate-500 flex items-center gap-2 uppercase tracking-[0.2em]">
@@ -1727,6 +1768,7 @@ export default function App() {
                 modelsError={modelsErrorB}
                 loadingModels={loadingModelsB}
                 onRefresh={() => loadModels(aiConfigB.endpoint, aiConfigB.apiKey, settersB)}
+                warmupStatus={warmupB}
               />
               {gameMode === 'eve' && (
                 <div className="border-t border-slate-800 pt-8">
@@ -1738,6 +1780,7 @@ export default function App() {
                     modelsError={modelsErrorW}
                     loadingModels={loadingModelsW}
                     onRefresh={() => loadModels(aiConfigW.endpoint, aiConfigW.apiKey, settersW)}
+                    warmupStatus={warmupW}
                   />
                 </div>
               )}
@@ -1747,7 +1790,11 @@ export default function App() {
                 </div>
               )}
               <button
-                onClick={() => setView(view === 'settings' ? 'home' : 'game')}
+                onClick={() => {
+                  warmUpModel(aiConfigB, setWarmupB);
+                  if (gameMode === 'eve') warmUpModel(aiConfigW, setWarmupW);
+                  setView(view === 'settings' ? 'home' : 'game');
+                }}
                 className="w-full py-5 bg-white hover:bg-indigo-600 text-black hover:text-white rounded-[1.5rem] font-black text-xl shadow-2xl transition-all active:scale-[0.98] flex items-center justify-center gap-4 group"
               >
                 <Save size={22} className="group-hover:animate-bounce" />{t('settings_save')}
