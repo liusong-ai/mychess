@@ -225,11 +225,6 @@ export function useAi({ game, gameRef, moveHistoryRef, gameMode, view, applyMove
         pgn: pgn || '(none)', system: systemPrompt, user: userPrompt,
       });
 
-      addLog(`[${isZh ? '模型' : 'Model'}] ${config.model}  temp=${temperature}`);
-      addLog(`[FEN ] ${fen}`);
-      if (pgn) addLog(`[PGN ] ${pgn.slice(0, 100)}${pgn.length > 100 ? '...' : ''}`);
-      addLog(`[${isZh ? '物质' : 'Material'}] ${material}`);
-      addLog(`[${isZh ? '走法' : 'Moves'}] ${legalMoves.length} ${isZh ? '个候选' : 'candidates'}: ${sanList.slice(0, 80)}${sanList.length > 80 ? '...' : ''}`);
       addLog(`${L.ai_log_network} ${isZh ? 'AI 正在思考...' : 'AI is thinking...'}`);
 
       const url = `${config.endpoint}/chat/completions`;
@@ -266,7 +261,6 @@ export function useAi({ game, gameRef, moveHistoryRef, gameMode, view, applyMove
       if (finishReason === 'length') {
         console.warn(`[Response] finish_reason=length — max_tokens (${maxTokens}) may be too small`);
       }
-      addLog(`${L.ai_log_response} ${content.slice(0, 200)}${content.length > 200 ? '...' : ''}`);
 
       const cleaned = content.replace(/```json/g, '').replace(/```/g, '').trim();
       let parsed: any = null;
