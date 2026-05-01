@@ -111,7 +111,7 @@ const zh = {
   ai_log_decision: '[决策]',
   ai_log_fallback: '[备用]',
   ai_log_response: '[响应]',
-  ai_log_network: '[网络]',
+  ai_log_network: '[思考]',
 
   // Settings
   settings_title: 'AI 模型配置中心',
@@ -251,7 +251,7 @@ const en: { [K in keyof typeof zh]: string } = {
   ai_log_decision: '[Move]',
   ai_log_fallback: '[Fallback]',
   ai_log_response: '[Response]',
-  ai_log_network: '[Network]',
+  ai_log_network: '[Thinking]',
 
   settings_title: 'AI Model Configuration',
   settings_black_eve: '⬛ Black AI (auto-plays Black)',

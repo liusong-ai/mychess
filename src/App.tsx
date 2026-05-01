@@ -557,7 +557,7 @@ export default function App() {
                       log.startsWith('[错误]') || log.startsWith('[Error]') ? 'text-red-400'
                       : log.startsWith('[决策]') || log.startsWith('[Move]') || log.startsWith('[备用]') || log.startsWith('[Fallback]') ? 'text-emerald-400'
                       : log.startsWith('[响应]') || log.startsWith('[Response]') ? 'text-purple-300'
-                      : log.startsWith('[网络]') || log.startsWith('[Network]') ? 'text-yellow-400'
+                      : log.startsWith('[思考]') || log.startsWith('[Thinking]') ? 'text-yellow-400'
                       : 'text-slate-400'
                     }`}>{log}</div>
                   ))}

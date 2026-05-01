@@ -230,7 +230,7 @@ export function useAi({ game, gameRef, moveHistoryRef, gameMode, view, applyMove
       if (pgn) addLog(`[PGN ] ${pgn.slice(0, 100)}${pgn.length > 100 ? '...' : ''}`);
       addLog(`[${isZh ? '物质' : 'Material'}] ${material}`);
       addLog(`[${isZh ? '走法' : 'Moves'}] ${legalMoves.length} ${isZh ? '个候选' : 'candidates'}: ${sanList.slice(0, 80)}${sanList.length > 80 ? '...' : ''}`);
-      addLog(`${L.ai_log_network} ${isZh ? '发送请求...' : 'Sending request...'}`);
+      addLog(`${L.ai_log_network} ${isZh ? 'AI 正在思考...' : 'AI is thinking...'}`);
 
       const url = `${config.endpoint}/chat/completions`;
       const resp = await fetch(url, {
