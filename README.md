@@ -1,93 +1,191 @@
-# MyChess
+# Grandmaster Chess
 
+> [中文](#中文说明) | [English](#english)
 
+---
 
-## Getting started
+## English
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+A full-featured chess web app with local play, AI opponents powered by any OpenAI-compatible LLM, and real-time online multiplayer with spectator support.
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+### Features
 
-## Add your files
+- **4 game modes** — Player vs Player, Player vs AI, AI vs AI (watch two models battle), Online Multiplayer
+- **AI difficulty** — Easy / Medium / Hard, each with distinct personality prompts tuned to that Elo range
+- **Any LLM backend** — point the AI at any OpenAI-compatible endpoint (LM Studio, Ollama, cloud APIs …)
+- **Online multiplayer** — create or join rooms with optional password; 10-minute clock per side
+- **Spectator mode** — join a full room as a read-only observer; live spectator count shown in-game
+- **10 board themes** — Classic, Walnut, Paper Gray, Ocean Blue, Midnight, Royal Purple, Forest, Coral, Marble, plus more
+- **23 piece sets** — Cburnett, Merida, Alpha, Staunty, Maestro, Tatiana, and 17 others
+- **i18n** — English / 中文, follows browser language, toggle in header
 
-* [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+### Tech Stack
+
+| Layer | Technology |
+|-------|-----------|
+| Frontend | React 18 · TypeScript · Vite · Tailwind CSS |
+| Backend | Node.js · Express 5 · Socket.io v4 |
+| Chess logic | chess.js |
+| Container | Docker (multi-stage) · node:22-alpine |
+
+### Quick Start (Development)
+
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Start both the Vite dev server and the Socket.io backend
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173). The backend runs on port **3001** and is proxied automatically by Vite.
+
+To run frontend and backend separately:
+
+```bash
+npm run dev:client   # Vite on :5173
+npm run dev:server   # tsx watch on :3001
+```
+
+### AI Setup
+
+1. Open the **AI Settings** page (gear icon in the header).
+2. Set the **Endpoint** to your LLM server (e.g. `http://localhost:1234/v1` for LM Studio).
+3. Select or type a model name.
+4. Return to Home and choose **Player vs AI** or **AI vs AI**.
+
+The AI communicates via the standard `/v1/chat/completions` endpoint — no special plugin needed.
+
+### Build & Production
+
+```bash
+npm run build         # Vite frontend → dist/
+npm run build:server  # TypeScript server → server/dist/
+npm start             # node server/dist/index.js  (serves dist/ as static files)
+```
+
+### Docker
+
+```bash
+docker build -t mychess .
+docker run -p 3001:3001 mychess
+```
+
+Or use the provided Compose file (maps host **3100** → container **3001**):
+
+```bash
+docker compose up -d
+```
+
+### Project Structure
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.arnas.fun/lsproject/applications/mychess.git
-git branch -M main
-git push -uf origin main
+├── src/
+│   ├── App.tsx                  # Root component & layout
+│   ├── types.ts                 # Shared types, themes, constants
+│   ├── i18n.ts                  # Translation strings (zh / en)
+│   ├── socket.ts                # Socket.io client singleton
+│   ├── hooks/
+│   │   ├── useGameSession.ts    # Game state + online multiplayer
+│   │   └── useAi.ts             # AI move logic & model management
+│   └── components/
+│       └── ModelSelector.tsx    # AI model picker UI
+└── server/
+    ├── index.ts                 # Express + Socket.io server
+    ├── RoomManager.ts           # In-memory room registry
+    └── types.ts                 # Server-side types
 ```
 
-## Integrate with your tools
+---
 
-* [Set up project integrations](https://gitlab.arnas.fun/lsproject/applications/mychess/-/settings/integrations)
+## 中文说明
 
-## Collaborate with your team
+功能完整的国际象棋 Web 应用，支持本地对战、接入任意 OpenAI 兼容 LLM 的 AI 对手，以及带观战功能的实时线上多人对弈。
 
-* [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+### 功能特性
 
-## Test and Deploy
+- **4 种对战模式** — 双人对战、人机对战、AI 对战（观看两个模型对弈）、线上多人对战
+- **AI 难度分级** — 简单 / 中等 / 困难，各自使用针对对应 Elo 段调校的人设提示词
+- **兼容任意 LLM 后端** — 指向任意 OpenAI 兼容接口（LM Studio、Ollama、云端 API 等）
+- **线上多人对战** — 创建或加入房间（支持密码），每方 10 分钟计时
+- **观战模式** — 以只读身份进入已满房间观战，游戏界面实时显示观众数
+- **10 款棋盘主题** — 经典绿、胡桃木、纸墨灰、海雾蓝、午夜黑、皇家紫、松林绿、珊瑚红、大理石等
+- **23 套棋子样式** — Cburnett、Merida、Alpha、Staunty、Maestro、Tatiana 等 23 套
+- **中英双语** — 跟随浏览器语言，可在页眉切换
 
-Use the built-in continuous integration in GitLab.
+### 技术栈
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+| 层级 | 技术 |
+|------|------|
+| 前端 | React 18 · TypeScript · Vite · Tailwind CSS |
+| 后端 | Node.js · Express 5 · Socket.io v4 |
+| 棋局逻辑 | chess.js |
+| 容器化 | Docker（多阶段构建）· node:22-alpine |
 
-***
+### 快速启动（开发模式）
 
-# Editing this README
+```bash
+# 1. 安装依赖
+npm install
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+# 2. 同时启动 Vite 开发服务器和 Socket.io 后端
+npm run dev
+```
 
-## Suggestions for a good README
+访问 [http://localhost:5173](http://localhost:5173)。后端运行在 **3001** 端口，Vite 自动代理。
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+前后端分开启动：
 
-## Name
-Choose a self-explaining name for your project.
+```bash
+npm run dev:client   # Vite，端口 5173
+npm run dev:server   # tsx watch，端口 3001
+```
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+### AI 配置
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+1. 点击页眉齿轮图标进入 **AI 模型配置** 页面。
+2. 将 **终端地址** 设置为你的 LLM 服务地址（例如 LM Studio 默认为 `http://localhost:1234/v1`）。
+3. 选择或手动输入模型名称。
+4. 返回主页，选择 **人机对战** 或 **AI 对战**。
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+AI 通过标准 `/v1/chat/completions` 接口通信，无需额外插件。
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+### 构建与生产部署
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+```bash
+npm run build         # Vite 前端构建 → dist/
+npm run build:server  # TypeScript 服务端构建 → server/dist/
+npm start             # node server/dist/index.js（同时托管 dist/ 静态文件）
+```
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+### Docker 部署
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+```bash
+docker build -t mychess .
+docker run -p 3001:3001 mychess
+```
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+或使用项目自带的 Compose 文件（宿主机 **3100** 映射容器 **3001**）：
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+```bash
+docker compose up -d
+```
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+### 项目结构
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+```
+├── src/
+│   ├── App.tsx                  # 根组件与布局
+│   ├── types.ts                 # 共享类型、主题、常量
+│   ├── i18n.ts                  # 翻译字符串（中文 / 英文）
+│   ├── socket.ts                # Socket.io 客户端单例
+│   ├── hooks/
+│   │   ├── useGameSession.ts    # 游戏状态 + 线上对战逻辑
+│   │   └── useAi.ts             # AI 走法生成与模型管理
+│   └── components/
+│       └── ModelSelector.tsx    # AI 模型选择器 UI
+└── server/
+    ├── index.ts                 # Express + Socket.io 服务端
+    ├── RoomManager.ts           # 内存房间注册表
+    └── types.ts                 # 服务端类型定义
+```
